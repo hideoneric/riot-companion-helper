@@ -1,0 +1,15 @@
+{
+  "extends": "@electron-toolkit/tsconfig/tsconfig.node.json",
+  "include": [
+    "tests/**/*",
+    "vitest.config.ts",
+    "src/main/**/*",
+    "src/shared/**/*",
+    "src/renderer/src/lib/status.ts"
+  ],
+  "compilerOptions": {
+    "composite": true,
+    "noUnusedLocals": false,
+    "types": ["node"]
+  }
+}

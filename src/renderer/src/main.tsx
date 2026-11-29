@@ -1,32 +1,33 @@
-import React from 'react'
+import { Component, StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import '@fontsource-variable/material-symbols-rounded/wght.css'
 import App from './App'
-import './assets/main.css'
+import './assets/app.css'
 
-class ErrorBoundary extends React.Component<
-  { children: React.ReactNode },
-  { error: string | null }
-> {
-  state = { error: null }
-  static getDerivedStateFromError(e: Error) {
-    return { error: e.message }
+class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null }
+
+  static getDerivedStateFromError(error: Error) {
+    return { error }
   }
+
   render() {
-    if (this.state.error)
-      return (
-        <div style={{ color: '#cf6679', padding: 20, fontFamily: 'monospace', fontSize: 11 }}>
-          Error: {this.state.error}
-        </div>
-      )
-    return this.props.children
+    if (!this.state.error) return this.props.children
+    return (
+      <div className="crash" role="alert">
+        <h1>Something went wrong</h1>
+        <p>{this.state.error.message}</p>
+        <button type="button" className="button is-primary" onClick={() => location.reload()}>
+          Reload window
+        </button>
+      </div>
+    )
   }
 }
 
 createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
+  <StrictMode>
     <ErrorBoundary>
       <App />
     </ErrorBoundary>
-  </React.StrictMode>
+  </StrictMode>
 )

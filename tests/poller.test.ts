@@ -1,174 +1,226 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-vi.mock('../src/main/launcher')
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Poller, shouldWatch, type PollerDeps } from '../src/main/poller'
+import type { AppSettings, HelperConfig } from '../src/shared/types'
 
-import { Poller } from '../src/main/poller'
-import { BlitzLauncher } from '../src/main/launcher'
-import type { ProcessDetector } from '../src/main/process-detector'
+const blitz: HelperConfig = {
+  id: 'blitz',
+  path: 'C:\\Apps\\Blitz\\Blitz.exe',
+  processName: '',
+  enabled: true,
+  closeWhenIdle: true,
+  gameBindings: { league: true, valorant: true }
+}
 
-describe('Poller state machine', () => {
-  let poller: Poller
-  let onLog: ReturnType<typeof vi.fn>
-  let onState: ReturnType<typeof vi.fn>
-  let mockLauncher: BlitzLauncher
-  let mockPorofessorLauncher: BlitzLauncher
+const porofessor: HelperConfig = {
+  id: 'poro',
+  path: 'C:\\Shortcuts\\Porofessor.lnk',
+  processName: 'Porofessor.exe',
+  enabled: true,
+  closeWhenIdle: true,
+  gameBindings: { league: true, valorant: false }
+}
+
+function makeSettings(patch: Partial<AppSettings> = {}): AppSettings {
+  return {
+    helpers: [blitz],
+    monitoringEnabled: true,
+    leagueEnabled: true,
+    valorantEnabled: true,
+    pollingInterval: 3,
+    launchWithWindows: false,
+    startMinimized: false,
+    ...patch
+  }
+}
+
+describe('Poller', () => {
   let processes: Set<string>
-  let detector: ProcessDetector
+  let deps: { [K in keyof PollerDeps]: ReturnType<typeof vi.fn> } & PollerDeps
+  let poller: Poller
 
-  beforeEach(() => {
-    vi.mocked(BlitzLauncher.killByName).mockClear()
-    onLog = vi.fn()
-    onState = vi.fn()
-    mockLauncher = new BlitzLauncher()
-    vi.mocked(mockLauncher.launch).mockImplementation(() => {})
-    vi.mocked(mockLauncher.kill).mockImplementation(() => {})
-    mockPorofessorLauncher = new BlitzLauncher()
-    vi.mocked(mockPorofessorLauncher.launch).mockImplementation(() => {})
-    vi.mocked(mockPorofessorLauncher.kill).mockImplementation(() => {})
-    processes = new Set()
-    detector = {
-      snapshot: vi.fn(async () => processes)
-    }
-    poller = new Poller({
-      launcher: mockLauncher,
-      porofessorLauncher: mockPorofessorLauncher,
-      processDetector: detector,
-      onLog,
-      onStateChange: onState
-    })
-    poller.setBlitzPath('C:\\mock\\Blitz.exe')
-  })
-
-  const setRunning = (...names: string[]) => {
+  const running = (...names: string[]): void => {
     processes = new Set(names.map((name) => name.toLowerCase()))
   }
+  const messages = (): string[] => deps.log.mock.calls.map((call) => call[1] as string)
 
-  it('launches Blitz when League starts', async () => {
-    setRunning('LeagueClient.exe')
-    await poller.tick()
-    expect(mockLauncher.launch).toHaveBeenCalledOnce()
-    expect(onLog).toHaveBeenCalledWith(
-      expect.objectContaining({ message: expect.stringContaining('League of Legends detected') })
-    )
+  beforeEach(() => {
+    vi.useFakeTimers()
+    processes = new Set()
+    deps = {
+      detector: { snapshot: vi.fn(async () => processes), dispose: vi.fn() },
+      launch: vi.fn(async () => {}),
+      close: vi.fn(async () => true),
+      log: vi.fn(),
+      onStateChange: vi.fn(),
+      onDetectionFailing: vi.fn()
+    } as never
+    poller = new Poller(deps, makeSettings())
   })
 
-  it('does not launch Blitz twice', async () => {
-    setRunning('LeagueClient.exe')
-    await poller.tick()
-    await poller.tick()
-    expect(mockLauncher.launch).toHaveBeenCalledOnce()
+  afterEach(() => {
+    poller.stop()
+    vi.useRealTimers()
   })
 
-  it('kills Blitz when League stops', async () => {
-    setRunning('LeagueClient.exe', 'Blitz.exe')
+  const start = async (): Promise<void> => {
+    poller.start()
     await poller.tick()
-    setRunning('Blitz.exe')
+  }
+
+  it('starts a helper when a bound game opens, once', async () => {
+    await start()
+    running('LeagueClient.exe')
     await poller.tick()
-    expect(mockLauncher.kill).toHaveBeenCalledOnce()
+    expect(poller.getState().helpersRunning.blitz).toBe(true)
+    // Blitz may take a moment to show up; the next check must not start it again.
+    await poller.tick()
+
+    expect(deps.launch).toHaveBeenCalledOnce()
+    expect(deps.launch).toHaveBeenCalledWith(blitz.path)
+    expect(messages()).toContain('League of Legends started')
+    expect(messages()).toContain('Started Blitz')
   })
 
-  it('does not tick when monitoring is disabled', async () => {
-    poller.setMonitoring(false)
-    setRunning('LeagueClient.exe')
-    await poller.tick()
-    expect(mockLauncher.launch).not.toHaveBeenCalled()
+  it('does not start a helper that is already open', async () => {
+    running('LeagueClient.exe', 'Blitz.exe')
+    await start()
+    expect(deps.launch).not.toHaveBeenCalled()
   })
 
-  it('does not overlap process snapshots when a tick is already running', async () => {
-    let resolveSnapshot: (value: Set<string>) => void = () => {}
-    detector.snapshot = vi.fn(
-      () =>
-        new Promise<Set<string>>((resolve) => {
-          resolveSnapshot = resolve
-        })
-    )
+  it('closes a helper when its games close', async () => {
+    running('LeagueClient.exe', 'Blitz.exe')
+    await start()
+    running('Blitz.exe')
+    await poller.tick()
 
-    const firstTick = poller.tick()
-    const secondTick = poller.tick()
-
-    expect(detector.snapshot).toHaveBeenCalledOnce()
-    await expect(secondTick).resolves.toBeUndefined()
-    resolveSnapshot(new Set(['leagueclient.exe']))
-    await firstTick
+    expect(deps.close).toHaveBeenCalledWith('Blitz.exe')
+    expect(messages()).toContain('Closed Blitz')
+    expect(poller.getState().helpersRunning.blitz).toBe(false)
   })
 
-  it('does not broadcast unchanged state on repeated ticks', async () => {
-    setRunning()
-
-    await poller.tick()
-    await poller.tick()
-
-    expect(onState).toHaveBeenCalledOnce()
+  it('closes a helper that was opened while no game runs', async () => {
+    running('Blitz.exe')
+    await start()
+    expect(deps.close).toHaveBeenCalledWith('Blitz.exe')
   })
 
-  it('settings setters do not query processes immediately', () => {
-    poller.setBlitzEnabled(false)
-    poller.setPorofessorEnabled(false)
-    poller.setMonitoring(false)
-    poller.setMonitoring(true)
+  it('keeps the stopped state when monitoring is paused during a launch', async () => {
+    await start()
+    running('LeagueClient.exe')
+    deps.launch.mockImplementationOnce(async () => poller.stop())
+    await poller.tick()
 
-    expect(detector.snapshot).not.toHaveBeenCalled()
+    expect(poller.getState()).toMatchObject({
+      watching: false,
+      gamesRunning: { league: false, valorant: false },
+      helpersRunning: {}
+    })
+    expect(poller.anyGameRunning).toBe(false)
   })
 
-  it('detects secondary helper by configured executable basename', async () => {
-    poller.setPorofessorPath('C:\\Apps\\Porofessor.exe')
-    setRunning('Porofessor.exe')
-
-    await poller.tick()
-
-    expect(onState).toHaveBeenLastCalledWith(expect.objectContaining({ porofessorRunning: true }))
+  it('leaves a helper open when closeWhenIdle is off', async () => {
+    poller = new Poller(deps, makeSettings({ helpers: [{ ...blitz, closeWhenIdle: false }] }))
+    running('Blitz.exe')
+    await start()
+    expect(deps.close).not.toHaveBeenCalled()
   })
 
-  it('recognizes an externally started helper selected for a shortcut', async () => {
-    poller.setPorofessorPath('C:\\Start Menu\\Valorant Tracker.lnk')
-    poller.setPorofessorProcessName('Overwolf.exe')
-    setRunning('Overwolf.exe')
-
+  it('leaves disabled helpers alone but still reports them', async () => {
+    poller = new Poller(deps, makeSettings({ helpers: [{ ...blitz, enabled: false }, porofessor] }))
+    running('LeagueClient.exe', 'Blitz.exe')
+    await start()
+    running('Blitz.exe')
     await poller.tick()
 
-    expect(onState).toHaveBeenLastCalledWith(expect.objectContaining({ porofessorRunning: true }))
-    expect(mockPorofessorLauncher.launch).not.toHaveBeenCalled()
+    expect(deps.close).not.toHaveBeenCalledWith('Blitz.exe')
+    expect(poller.getState().helpersRunning.blitz).toBe(true)
   })
 
-  it('recognizes an externally started primary helper selected for a shortcut', async () => {
-    poller.setBlitzPath('C:\\Start Menu\\Primary Helper.lnk')
-    poller.setBlitzProcessName('PrimaryHelper.exe')
-    setRunning('LeagueClient.exe', 'PrimaryHelper.exe')
-
+  it('respects game bindings and per-game switches', async () => {
+    poller = new Poller(deps, makeSettings({ helpers: [porofessor], leagueEnabled: false }))
+    running('VALORANT.exe')
+    await start()
+    running('LeagueClient.exe')
     await poller.tick()
-
-    expect(onState).toHaveBeenLastCalledWith(expect.objectContaining({ blitzRunning: true }))
-    expect(mockLauncher.launch).not.toHaveBeenCalled()
+    expect(deps.launch).not.toHaveBeenCalled()
   })
 
-  it('broadcasts Blitz as stopped after closing it from a stale process snapshot', async () => {
-    setRunning('LeagueClient.exe', 'Blitz.exe')
-    await poller.tick()
-
-    setRunning('Blitz.exe')
-    await poller.tick()
-
-    expect(onState).toHaveBeenLastCalledWith(expect.objectContaining({ blitzRunning: false }))
+  it('uses the process name for shortcuts', async () => {
+    poller = new Poller(deps, makeSettings({ helpers: [porofessor] }))
+    running('LeagueClient.exe', 'Porofessor.exe')
+    await start()
+    expect(deps.launch).not.toHaveBeenCalled()
+    expect(poller.getState().helpersRunning.poro).toBe(true)
   })
 
-  it('kills externally started Blitz while no bound game is running', async () => {
-    setRunning('Blitz.exe')
-    await poller.tick()
-    expect(BlitzLauncher.killByName).toHaveBeenCalledOnce()
-    expect(onState).toHaveBeenLastCalledWith(expect.objectContaining({ blitzRunning: false }))
+  it('logs a failed launch as an error', async () => {
+    deps.launch.mockRejectedValueOnce(new Error('File not found'))
+    running('LeagueClient.exe')
+    await start()
+    expect(deps.log).toHaveBeenCalledWith('error', "Couldn't start Blitz: File not found")
   })
 
-  it('logs the process detector error after three consecutive failures', async () => {
-    vi.mocked(detector.snapshot).mockRejectedValue(new Error('PowerShell denied'))
+  it('logs a failed close once, not every check', async () => {
+    deps.close.mockRejectedValue(new Error('Access denied'))
+    running('Blitz.exe')
+    await start()
+    await poller.tick()
+    await poller.tick()
+    const errors = deps.log.mock.calls.filter((call) => call[0] === 'error')
+    expect(errors).toHaveLength(1)
+  })
 
-    await poller.tick()
+  it('reports detection failures after three in a row and acts on nothing', async () => {
+    vi.mocked(deps.detector.snapshot).mockRejectedValue(new Error('denied'))
+    await start()
     await poller.tick()
     await poller.tick()
 
-    expect(onLog).toHaveBeenCalledWith(
-      expect.objectContaining({
-        level: 'error',
-        message: expect.stringContaining('PowerShell denied')
-      })
-    )
+    expect(deps.onDetectionFailing).toHaveBeenCalledOnce()
+    expect(poller.getState().detectionError).toBe('denied')
+    expect(deps.launch).not.toHaveBeenCalled()
+    expect(deps.close).not.toHaveBeenCalled()
+  })
+
+  it('does not overlap checks', async () => {
+    await start()
+    vi.mocked(deps.detector.snapshot).mockClear()
+    await Promise.all([poller.tick(), poller.tick()])
+    expect(vi.mocked(deps.detector.snapshot)).toHaveBeenCalledOnce()
+  })
+
+  it('polls on the configured interval', async () => {
+    await start()
+    vi.mocked(deps.detector.snapshot).mockClear()
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(vi.mocked(deps.detector.snapshot)).toHaveBeenCalledTimes(3)
+  })
+
+  it('stops polling and clears running state when monitoring is paused', async () => {
+    running('LeagueClient.exe')
+    await start()
+    poller.applySettings(makeSettings({ monitoringEnabled: false }))
+    vi.mocked(deps.detector.snapshot).mockClear()
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(vi.mocked(deps.detector.snapshot)).not.toHaveBeenCalled()
+    expect(poller.getState()).toMatchObject({ watching: false, gamesRunning: { league: false } })
+    expect(messages()).toContain('Monitoring paused')
+  })
+
+  it('only publishes state when it changes', async () => {
+    await start()
+    deps.onStateChange.mockClear()
+    await poller.tick()
+    expect(deps.onStateChange).not.toHaveBeenCalled()
+  })
+})
+
+describe('shouldWatch', () => {
+  it('needs monitoring and at least one enabled helper', () => {
+    expect(shouldWatch(makeSettings())).toBe(true)
+    expect(shouldWatch(makeSettings({ monitoringEnabled: false }))).toBe(false)
+    expect(shouldWatch(makeSettings({ helpers: [] }))).toBe(false)
+    expect(shouldWatch(makeSettings({ helpers: [{ ...blitz, enabled: false }] }))).toBe(false)
   })
 })

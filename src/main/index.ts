@@ -1,193 +1,202 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { BrowserWindow, Menu, app, shell } from 'electron'
 import * as path from 'path'
-import { is } from '@electron-toolkit/utils'
-import { getSettings, saveSettings } from './settings-store'
-import { detectBlitzPath } from './detector'
-import { BlitzLauncher } from './launcher'
+import { GAMES, type AppSettings, type LogEntry, type LogLevel } from '../shared/types'
+import { registerIpcHandlers } from './ipc-handlers'
+import { closeApp, launchApp, withShortcutTargets } from './launcher'
 import { Poller } from './poller'
-import { createTray } from './tray'
-import { registerIpcHandlers, setCurrentState } from './ipc-handlers'
-import { checkForUpdates, initUpdater, installUpdate } from './updater'
-import { presentWindowOnReady } from './window-startup'
 import { PowerShellProcessDetector } from './process-detector'
+import { getSettings, updateSettings } from './settings-store'
 import { setLaunchWithWindows } from './startup'
+import { createTray, type AppTray } from './tray'
+import { initUpdater, installWhenIdle } from './updater'
+
+const MAX_LOG_ENTRIES = 200
 
 app.setName('Riot Companion Helper')
-let isQuitting = false
 
-// Enforce single instance
-if (!app.requestSingleInstanceLock()) app.quit()
-
-let mainWindow: BrowserWindow | null = null
-const launcher = new BlitzLauncher()
-const porofessorLauncher = new BlitzLauncher()
-const processDetector = new PowerShellProcessDetector()
-const logEntries: unknown[] = []
-
-function createMainWindow(startMinimized: boolean): BrowserWindow {
-  const win = new BrowserWindow({
-    width: 860,
-    height: 560,
-    minWidth: 840,
-    minHeight: 540,
-    resizable: true,
-    show: false,
-    frame: false,
-    backgroundColor: '#0f1011',
-    webPreferences: {
-      preload: path.join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
-      nodeIntegration: false
-    }
-  })
-
-  win.on('ready-to-show', () => {
-    presentWindowOnReady(win, startMinimized)
-    if (!is.dev) initUpdater(win)
-  })
-
-  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    win.loadURL(process.env['ELECTRON_RENDERER_URL'])
-  } else {
-    win.loadFile(path.join(__dirname, '../renderer/renderer/index.html'))
-  }
-
-  win.on('close', (e) => {
-    if (!isQuitting) {
-      e.preventDefault()
-      win.hide()
-    }
-  })
-
-  return win
+// A second launch only brings the running instance to the front.
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  run()
 }
 
-app.whenReady().then(() => {
-  app.setAppUserModelId('com.riotcompanionhelper.app')
+function run(): void {
+  const detector = new PowerShellProcessDetector()
+  const logs: LogEntry[] = []
+  let nextLogId = 1
+  let mainWindow: BrowserWindow | null = null
+  let tray: AppTray | null = null
+  let quitting = false
 
-  // Load and (if needed) auto-detect settings before anything else
-  let settings = getSettings()
-  if (!settings.blitzPath) {
-    const detected = detectBlitzPath()
-    if (detected) {
-      saveSettings({ ...settings, blitzPath: detected })
-      settings = getSettings()
-    }
+  const send = (channel: string, payload: unknown): void => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
   }
+
+  const log = (level: LogLevel, message: string): void => {
+    const entry: LogEntry = { id: nextLogId++, time: Date.now(), level, message }
+    logs.push(entry)
+    if (logs.length > MAX_LOG_ENTRIES) logs.shift()
+    send('log:entry', entry)
+  }
+
+  const poller = new Poller(
+    {
+      detector,
+      launch: launchApp,
+      close: closeApp,
+      log,
+      onStateChange: (state) => {
+        send('state:changed', state)
+        refreshTray()
+        // A downloaded update installs as soon as no game is running.
+        installWhenIdle()
+      },
+      onDetectionFailing: () =>
+        tray?.notify(app.getName(), "Can't read running processes. Open the app for details.")
+    },
+    getSettings()
+  )
+
+  function refreshTray(): void {
+    if (!tray) return
+    const settings = getSettings()
+    tray.update(settings.monitoringEnabled, statusText(settings))
+  }
+
+  function statusText(settings: AppSettings): string {
+    const state = poller.getState()
+    if (settings.helpers.length === 0) return 'Not set up'
+    if (!settings.monitoringEnabled) return 'Paused'
+    if (!state.watching) return 'All companion apps are off'
+    if (state.detectionError) return "Can't read running processes"
+    const running = GAMES.filter((game) => state.gamesRunning[game.id]).map((game) => game.name)
+    return running.length ? `${running.join(' and ')} running` : 'Watching for games'
+  }
+
+  function changeSettings(patch: Partial<AppSettings>): AppSettings {
+    const previous = getSettings()
+    const next = updateSettings(
+      patch.helpers ? { ...patch, helpers: withShortcutTargets(patch.helpers) } : patch
+    )
+    if (previous.launchWithWindows !== next.launchWithWindows) syncLoginItem(next)
+    poller.applySettings(next)
+    refreshTray()
+    return next
+  }
+
+  function showWindow(): void {
+    if (!mainWindow) return
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
+  }
+
+  function createWindow(startHidden: boolean): BrowserWindow {
+    const win = new BrowserWindow({
+      width: 440,
+      height: 660,
+      minWidth: 400,
+      minHeight: 520,
+      show: false,
+      frame: false,
+      title: app.getName(),
+      backgroundColor: '#161616',
+      webPreferences: {
+        preload: path.join(__dirname, '../preload/index.js'),
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        spellcheck: false
+      }
+    })
+
+    win.once('ready-to-show', () => {
+      if (!startHidden) win.show()
+    })
+
+    // The renderer is local and trusted; links open in the browser and navigation is blocked.
+    win.webContents.setWindowOpenHandler(({ url }) => {
+      if (url.startsWith('https://')) void shell.openExternal(url)
+      return { action: 'deny' }
+    })
+    win.webContents.on('will-navigate', (event) => event.preventDefault())
+
+    const devServer = process.env['ELECTRON_RENDERER_URL']
+    if (!app.isPackaged && devServer) void win.loadURL(devServer)
+    else void win.loadFile(path.join(__dirname, '../renderer/index.html'))
+
+    // Closing hides to the tray; Quit in the tray menu exits.
+    win.on('close', (event) => {
+      if (quitting) return
+      event.preventDefault()
+      win.hide()
+    })
+
+    return win
+  }
+
+  app.on('second-instance', showWindow)
+
+  app.on('before-quit', () => {
+    quitting = true
+    poller.stop()
+    detector.dispose()
+  })
+
+  // Windows only hide, so this fires only while quitting. Without a handler Electron would quit
+  // on its own; the tray app decides that itself.
+  app.on('window-all-closed', () => {})
+
+  void app.whenReady().then(() => {
+    app.setAppUserModelId('com.riotcompanionhelper.app')
+    Menu.setApplicationMenu(null)
+
+    // Shortcuts saved before 2.1 have no process name yet.
+    const helpers = withShortcutTargets(getSettings().helpers)
+    if (helpers !== getSettings().helpers) poller.applySettings(updateSettings({ helpers }))
+    const settings = getSettings()
+    syncLoginItem(settings)
+
+    registerIpcHandlers({
+      getState: () => poller.getState(),
+      getLogs: () => logs,
+      changeSettings,
+      listProcesses: async () => [...(await detector.snapshot())].sort()
+    })
+
+    tray = createTray({
+      iconPath: app.isPackaged
+        ? path.join(process.resourcesPath, 'icon.ico')
+        : path.join(__dirname, '../../resources/icon.ico'),
+      onOpen: showWindow,
+      onToggleMonitoring: () => {
+        const next = changeSettings({ monitoringEnabled: !getSettings().monitoringEnabled })
+        send('settings:changed', next)
+      }
+    })
+    refreshTray()
+
+    mainWindow = createWindow(settings.startMinimized)
+    poller.start()
+
+    if (app.isPackaged) {
+      void initUpdater({
+        onStatus: (status) => send('update:status', status),
+        // While the poller isn't watching it can't tell whether a game runs, so the update
+        // waits until the app quits.
+        isBusy: () => poller.anyGameRunning || !poller.getState().watching
+      })
+    }
+  })
+}
+
+function syncLoginItem(settings: AppSettings): void {
+  // In development this would register electron.exe to start with Windows.
+  if (!app.isPackaged) return
   try {
     setLaunchWithWindows(settings.launchWithWindows)
   } catch (error) {
     console.error('Failed to update Windows startup registration:', error)
   }
-
-  const poller = new Poller({
-    launcher,
-    porofessorLauncher,
-    processDetector,
-    onLog: (entry) => {
-      logEntries.unshift(entry)
-      if (logEntries.length > 100) logEntries.pop()
-      mainWindow?.webContents.send('log:entry', entry)
-    },
-    onStateChange: (state) => {
-      setCurrentState(state)
-      mainWindow?.webContents.send('state:update', state)
-    },
-    onTrayNotify: (title, message) => {
-      tray?.displayBalloon({ title, content: message, iconType: 'warning' })
-    }
-  })
-
-  // Seed initial state from persisted settings so state:get is correct immediately
-  setCurrentState({
-    leagueRunning: false,
-    blitzRunning: false,
-    valorantRunning: false,
-    monitoringEnabled: settings.monitoringEnabled,
-    blitzPathSet: !!settings.helpers[0]?.path,
-    leagueEnabled: settings.leagueEnabled,
-    valorantEnabled: settings.valorantEnabled,
-    blitzEnabled: settings.helpers[0]?.enabled ?? false,
-    porofessorRunning: false,
-    porofessorPathSet: !!settings.helpers[1]?.path,
-    porofessorEnabled: settings.helpers[1]?.enabled ?? false
-  })
-
-  // Register IPC handlers BEFORE creating windows to avoid any race
-  registerIpcHandlers(poller, processDetector)
-  ipcMain.on('window:minimize', () => mainWindow?.minimize())
-  ipcMain.on('window:hide', () => mainWindow?.hide())
-  // settings:open navigates the renderer to the settings page instead of opening a new window
-  ipcMain.on('settings:open', () => mainWindow?.webContents.send('navigate', 'settings'))
-  ipcMain.on('update:install', () => installUpdate())
-  ipcMain.handle('update:check', () => {
-    if (is.dev) {
-      mainWindow?.webContents.send('update:status', { status: 'not-available' })
-      return Promise.resolve()
-    }
-    return checkForUpdates().catch((error) => {
-      mainWindow?.webContents.send('update:status', {
-        status: 'error',
-        message: (error as Error).message
-      })
-    })
-  })
-
-  poller.setBlitzPath(settings.helpers[0]?.path ?? '')
-  poller.setBlitzProcessName(settings.helpers[0]?.processName ?? '')
-  poller.setBlitzEnabled(settings.helpers[0]?.enabled ?? false)
-  poller.setBlitzGameBindings(settings.helpers[0]?.gameBindings ?? { league: true, valorant: true })
-  poller.setPorofessorPath(settings.helpers[1]?.path ?? '')
-  poller.setPorofessorProcessName(settings.helpers[1]?.processName ?? '')
-  poller.setPorofessorEnabled(settings.helpers[1]?.enabled ?? false)
-  poller.setPorofessorGameBindings(
-    settings.helpers[1]?.gameBindings ?? { league: true, valorant: false }
-  )
-  poller.setLeagueEnabled(settings.leagueEnabled)
-  poller.setValorantEnabled(settings.valorantEnabled)
-  if (settings.monitoringEnabled && settings.helpers.some((helper) => helper.path)) {
-    poller.startInterval(settings.pollingInterval)
-  }
-
-  // Create window after IPC is ready
-  mainWindow = createMainWindow(settings.startMinimized)
-
-  let tray: import('electron').Tray | null = null
-
-  const iconPath = is.dev
-    ? path.join(__dirname, '../../resources/icon.ico')
-    : path.join(process.resourcesPath, 'icon.ico')
-
-  tray = createTray(
-    iconPath,
-    () => {
-      mainWindow?.show()
-      mainWindow?.focus()
-    },
-    () => {
-      const s = getSettings()
-      const enabled = !s.monitoringEnabled
-      saveSettings({ ...s, monitoringEnabled: enabled })
-      poller.setMonitoring(enabled)
-      if (enabled && s.helpers.some((helper) => helper.path)) {
-        poller.startInterval(s.pollingInterval)
-      }
-    },
-    () => getSettings().monitoringEnabled
-  )
-
-  app.on('second-instance', () => {
-    mainWindow?.show()
-    mainWindow?.focus()
-  })
-
-  app.on('before-quit', () => {
-    isQuitting = true
-    if (launcher.launchedPid) void launcher.kill()
-    if (porofessorLauncher.launchedPid) void porofessorLauncher.kill()
-  })
-
-  app.on('window-all-closed', () => {
-    // Keep the tray app alive until the user explicitly quits.
-  })
-})
+}

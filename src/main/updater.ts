@@ -1,79 +1,89 @@
-import { autoUpdater } from 'electron-updater'
-import type { BrowserWindow } from 'electron'
+import type { UpdateStatus } from '../shared/types'
 
-export type UpdateStatus =
-  | { status: 'checking' }
-  | { status: 'available'; version: string }
-  | { status: 'downloading'; version: string; progress: number }
-  | { status: 'ready'; version: string }
-  | { status: 'not-available' }
-  | { status: 'error'; message: string }
+type AutoUpdater = (typeof import('electron-updater'))['autoUpdater']
 
-let checkInProgress = false
-let installScheduled = false
-let initialized = false
+interface UpdaterOptions {
+  onStatus: (status: UpdateStatus) => void
+  /** Installing restarts the app, so it waits until this returns false. */
+  isBusy: () => boolean
+}
 
-export function initUpdater(win: BrowserWindow) {
-  if (initialized) return
-  initialized = true
+const RECHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 
+let updater: AutoUpdater | null = null
+let options: UpdaterOptions | null = null
+let status: UpdateStatus = { status: 'idle' }
+let checking = false
+let installing = false
+
+export function getUpdateStatus(): UpdateStatus {
+  return status
+}
+
+/** Starts background update checks. Only call this in packaged builds. */
+export async function initUpdater(opts: UpdaterOptions): Promise<void> {
+  if (updater) return
+  options = opts
+  // Loaded lazily: electron-updater is large and not needed for the first paint.
+  const { autoUpdater } = await import('electron-updater')
+  updater = autoUpdater
   autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = true
 
-  const send = (s: UpdateStatus) => win.webContents.send('update:status', s)
-
-  let pendingVersion = ''
-
-  autoUpdater.on('checking-for-update', () => {
-    checkInProgress = true
-    send({ status: 'checking' })
+  autoUpdater.on('checking-for-update', () => setStatus({ status: 'checking' }))
+  autoUpdater.on('update-not-available', () => {
+    checking = false
+    setStatus({ status: 'not-available' })
   })
-  autoUpdater.on('update-available', (info) => {
-    pendingVersion = info.version
-    send({ status: 'available', version: info.version })
+  autoUpdater.on('download-progress', (p) => {
+    const version = 'version' in status ? status.version : ''
+    setStatus({ status: 'downloading', version, progress: Math.round(p.percent) })
   })
-  autoUpdater.on('download-progress', (p) =>
-    send({ status: 'downloading', version: pendingVersion, progress: Math.round(p.percent) })
+  autoUpdater.on('update-available', (info) =>
+    setStatus({ status: 'downloading', version: info.version, progress: 0 })
   )
   autoUpdater.on('update-downloaded', (info) => {
-    checkInProgress = false
-    send({ status: 'ready', version: info.version })
-    scheduleInstall()
+    checking = false
+    setStatus({ status: 'ready', version: info.version })
+    installWhenIdle()
   })
-  autoUpdater.on('update-not-available', () => {
-    checkInProgress = false
-    send({ status: 'not-available' })
-  })
-  autoUpdater.on('error', (e) => {
-    checkInProgress = false
-    send({ status: 'error', message: e.message })
+  autoUpdater.on('error', (error) => {
+    checking = false
+    setStatus({ status: 'error', message: error.message })
   })
 
-  // Check on startup after short delay so the window is ready to receive IPC
-  setTimeout(() => {
-    void checkForUpdates().catch(() => {})
-  }, 3000)
+  setTimeout(() => void checkForUpdates(), 5000)
+  setInterval(() => void checkForUpdates(), RECHECK_INTERVAL_MS).unref()
 }
 
-export function checkForUpdates() {
-  if (checkInProgress) return Promise.resolve(null)
-
-  checkInProgress = true
-  return autoUpdater.checkForUpdates().catch((error) => {
-    checkInProgress = false
-    throw error
-  })
+export async function checkForUpdates(): Promise<void> {
+  if (!updater) {
+    setStatus({ status: 'not-available' })
+    return
+  }
+  if (checking || status.status === 'ready') return
+  checking = true
+  try {
+    await updater.checkForUpdates()
+  } catch (error) {
+    checking = false
+    setStatus({ status: 'error', message: (error as Error).message })
+  }
 }
 
-export function installUpdate() {
-  scheduleInstall(0)
+/** Restarts into a downloaded update now. */
+export function installUpdate(): void {
+  if (!updater || status.status !== 'ready' || installing) return
+  installing = true
+  updater.quitAndInstall(true, true)
 }
 
-function scheduleInstall(delayMs = 1800): void {
-  if (installScheduled) return
-  installScheduled = true
+/** Installs a downloaded update once no game is running. Call again whenever games stop. */
+export function installWhenIdle(): void {
+  if (status.status === 'ready' && options && !options.isBusy()) installUpdate()
+}
 
-  setTimeout(() => {
-    autoUpdater.quitAndInstall(false, true)
-  }, delayMs)
+function setStatus(next: UpdateStatus): void {
+  status = next
+  options?.onStatus(next)
 }

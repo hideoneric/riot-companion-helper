@@ -1,64 +1,69 @@
-// scripts/generate-icon.js
+// Generates resources/icon.png, resources/icon.ico and docs/icon.png.
 // Run with: npm run icon
-// Generates resources/icon.png, resources/icon.ico, docs/icon.png, build/icon.png, build/icon.ico
 
 const sharp = require('sharp')
 const fs = require('fs')
 
-const SVG = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+// The bolt is point-symmetric around the centre of the 512 grid, so it sits optically centred.
+// src/renderer/src/components/controls.tsx uses the same path for the in-app mark.
+const BOLT = 'M296 76 156 276h124l-64 160 140-200H232l64-160Z'
+
+// Full-size icon: dark rounded square, soft light behind the bolt, white bolt.
+const fullSvg = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#1d1530"/>
-      <stop offset="100%" stop-color="#0b0915"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#262626"/>
+      <stop offset="1" stop-color="#111111"/>
     </linearGradient>
-    <radialGradient id="glowGrad" cx="50%" cy="50%" r="55%">
-      <stop offset="0%" stop-color="rgba(124,92,191,0.28)"/>
-      <stop offset="100%" stop-color="rgba(124,92,191,0)"/>
+    <radialGradient id="light" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.13"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="boltGrad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="100%" stop-color="#c8b8f0"/>
+    <linearGradient id="bolt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#d4d4d4"/>
     </linearGradient>
-    <filter id="boltGlow" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur in="SourceGraphic" stdDeviation="10" result="blur"/>
-    </filter>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.03"/>
+    </linearGradient>
   </defs>
-  <!-- Dark purple-black rounded square background -->
-  <rect width="512" height="512" rx="96" ry="96" fill="url(#bgGrad)"/>
-  <!-- Radial purple glow centered behind the bolt -->
-  <rect width="512" height="512" rx="96" ry="96" fill="url(#glowGrad)"/>
-  <!-- Bolt soft glow layer (blurred duplicate) -->
-  <path d="M 285 100 L 185 272 L 252 272 L 212 415 L 328 242 L 258 242 Z"
-        fill="rgba(157,125,232,0.5)" filter="url(#boltGlow)"/>
-  <!-- Bolt solid (white to soft lavender gradient) -->
-  <path d="M 285 100 L 185 272 L 252 272 L 212 415 L 328 242 L 258 242 Z"
-        fill="url(#boltGrad)"/>
-  <!-- Subtle purple border -->
-  <rect width="512" height="512" rx="96" ry="96"
-        fill="none" stroke="rgba(157,125,232,0.18)" stroke-width="2"/>
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="200" fill="url(#light)"/>
+  <rect x="17" y="17" width="478" height="478" rx="107" fill="none" stroke="url(#edge)" stroke-width="2"/>
+  <path d="${BOLT}" fill="url(#bolt)" stroke="url(#bolt)" stroke-width="14" stroke-linejoin="round"/>
 </svg>`
 
+// Small sizes (tray, taskbar, Explorer lists): no glow or edge, and a bigger bolt so it stays legible.
+const smallSvg = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="#1c1c1c"/>
+  <g transform="translate(256 256) scale(1.16) translate(-256 -256)">
+    <path d="${BOLT}" fill="#ffffff" stroke="#ffffff" stroke-width="16" stroke-linejoin="round"/>
+  </g>
+</svg>`
+
+const render = (svg, size) =>
+  sharp(Buffer.from(svg), { density: 72 * (size / 512) * 4 })
+    .resize(size, size)
+    .png()
+    .toBuffer()
+
 async function main() {
-  const svgBuf = Buffer.from(SVG)
+  const png = await render(fullSvg, 512)
+  fs.writeFileSync('resources/icon.png', png)
+  fs.writeFileSync('docs/icon.png', png)
 
-  // 512x512 source PNG → resources, docs, and build
-  await sharp(svgBuf).resize(512, 512).png().toFile('resources/icon.png')
-  fs.copyFileSync('resources/icon.png', 'docs/icon.png')
-  fs.copyFileSync('resources/icon.png', 'build/icon.png')
-  console.log('  resources/icon.png (512x512)')
-  console.log('  docs/icon.png')
-  console.log('  build/icon.png')
-
-  // Multi-size ICO — png-to-ico is ESM, use dynamic import
-  // It accepts a single PNG path and auto-generates 16/32/48/256 sizes
+  // Each ICO size is rendered from the vector instead of downscaled from 512 px.
+  const sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256]
+  const frames = await Promise.all(
+    sizes.map((size) => render(size <= 32 ? smallSvg : fullSvg, size))
+  )
   const { default: pngToIco } = await import('png-to-ico')
-  const ico = await pngToIco('resources/icon.png')
-  fs.writeFileSync('resources/icon.ico', ico)
-  fs.copyFileSync('resources/icon.ico', 'build/icon.ico')
-  console.log('  resources/icon.ico (16/32/48/64/128/256)')
-  console.log('  build/icon.ico')
+  fs.writeFileSync('resources/icon.ico', await pngToIco(frames))
 
-  console.log('Done.')
+  console.log(
+    `Wrote resources/icon.png, docs/icon.png and resources/icon.ico (${sizes.join(', ')})`
+  )
 }
 
 main().catch((err) => {

@@ -1,151 +1,45 @@
 # Riot Companion Helper
 
-> Multi-agent orchestration framework for agentic coding
+A Windows-only Electron tray app. It watches for League of Legends (`LeagueClient.exe`) and Valorant (`VALORANT.exe`), starts configured companion apps such as Blitz when a bound game opens, and closes them when none of their games run.
 
-## Project Overview
+Stack: Electron 39, electron-vite 5, React 19, TypeScript 5, electron-store 8, electron-updater, electron-builder (NSIS, x64).
 
-A Claude Flow powered project
+## Commands
 
-**Tech Stack**: TypeScript, Node.js
-**Architecture**: Domain-Driven Design with bounded contexts
-
-## Quick Start
-
-### Installation
 ```bash
 npm install
+npm run dev        # app with hot reload
+npm run check      # typecheck + lint (zero warnings) + tests; run before every commit
+npm run build      # out/
+npm run build:win  # dist/ installer
 ```
 
-### Build
-```bash
-npm run build
-```
+## Layout
 
-### Test
-```bash
-npm test
-```
+- `src/main/`: main process. `poller.ts` owns every start and close decision. `process-detector.ts` keeps one PowerShell process alive for process lists. `launcher.ts` starts apps through `shell.openPath` and closes them with `taskkill /IM`. `settings-store.ts` validates all settings, both from disk and from the renderer. `index.ts` wires these together.
+- `src/preload/index.ts`: the `window.api` bridge. Its `Api` type is the renderer's contract.
+- `src/shared/types.ts`: types and pure helpers shared by main, preload and renderer.
+- `src/renderer/src/`: React UI. `lib/use-app-data.ts` holds all IPC state. `lib/status.ts` builds the status text and is unit tested.
+- `tests/`: Vitest in a Node environment. Mock `electron`, `electron-store` and `child_process`.
+- `docs/`: the GitHub Pages site only.
 
-### Development
-```bash
-npm run dev
-```
+## Rules
 
-### Release Assets
-Every GitHub release for this Electron app must include the Windows installer `.exe` and `latest.yml`.
-When packaging succeeds, upload these files from `/dist` to the matching GitHub release:
+- Never point tests or manual runs at real processes such as Blitz. Use made-up image names. The poller closes matching processes.
+- When you run the app by hand, pass `--user-data-dir=<temp dir>` so the real settings and startup registration stay untouched.
+- A new IPC channel needs a handler in `ipc-handlers.ts` and a typed method in `src/preload/index.ts`.
+- A new setting needs a default and validation in `sanitizeSettings` (`settings-store.ts`) and a test.
+- Keep the poller free of Electron imports so it stays unit-testable.
+- Commit messages follow Conventional Commits: `<type>(<scope>): <description>`.
+- Never commit secrets or `.env` files.
+
+## Release assets
+
+Every GitHub release for this app must include the Windows installer `.exe` and `latest.yml`.
+When packaging succeeds, upload these files from `dist/` to the matching GitHub release:
+
 - `riot-companion-helper-<version>-setup.exe`
 - `riot-companion-helper-<version>-setup.exe.blockmap`
 - `latest.yml`
 
 Do not publish a release as complete until `latest.yml` points at the same installer version as the tag.
-
-## Agent Coordination
-
-### Swarm Configuration
-
-This project uses hierarchical swarm coordination for complex tasks:
-
-| Setting | Value | Purpose |
-|---------|-------|---------|
-| Topology | `hierarchical` | Queen-led coordination (anti-drift) |
-| Max Agents | 8 | Optimal team size |
-| Strategy | `specialized` | Clear role boundaries |
-| Consensus | `raft` | Leader-based consistency |
-
-### When to Use Swarms
-
-**Invoke swarm for:**
-- Multi-file changes (3+ files)
-- New feature implementation
-- Cross-module refactoring
-- API changes with tests
-- Security-related changes
-- Performance optimization
-
-**Skip swarm for:**
-- Single file edits
-- Simple bug fixes (1-2 lines)
-- Documentation updates
-- Configuration changes
-
-### Available Skills
-
-Use `$skill-name` syntax to invoke:
-
-| Skill | Use Case |
-|-------|----------|
-| `$swarm-orchestration` | Multi-agent task coordination |
-| `$memory-management` | Pattern storage and retrieval |
-| `$sparc-methodology` | Structured development workflow |
-| `$security-audit` | Security scanning and CVE detection |
-
-### Agent Types
-
-| Type | Role | Use Case |
-|------|------|----------|
-| `researcher` | Requirements analysis | Understanding scope |
-| `architect` | System design | Planning structure |
-| `coder` | Implementation | Writing code |
-| `tester` | Test creation | Quality assurance |
-| `reviewer` | Code review | Security and quality |
-
-## Code Standards
-
-### File Organization
-- **NEVER** save to root folder
-- `/src` - Source code files
-- `/tests` - Test files
-- `/docs` - Documentation
-- `/config` - Configuration files
-
-### Quality Rules
-- Files under 500 lines
-- No hardcoded secrets
-- Input validation at boundaries
-- Typed interfaces for public APIs
-- TDD London School (mock-first) preferred
-
-### Commit Messages
-```
-<type>(<scope>): <description>
-
-```
-
-Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `chore`
-
-## Security
-
-### Critical Rules
-- NEVER commit secrets, credentials, or .env files
-- NEVER hardcode API keys
-- Always validate user input
-- Use parameterized queries for SQL
-- Sanitize output to prevent XSS
-
-### Path Security
-- Validate all file paths
-- Prevent directory traversal (../)
-- Use absolute paths internally
-
-## Memory System
-
-### Storing Patterns
-```bash
-npx @claude-flow/cli memory store \
-  --key "pattern-name" \
-  --value "pattern description" \
-  --namespace patterns
-```
-
-### Searching Memory
-```bash
-npx @claude-flow/cli memory search \
-  --query "search terms" \
-  --namespace patterns
-```
-
-## Links
-
-- Documentation: https://github.com/ruvnet/claude-flow
-- Issues: https://github.com/ruvnet/claude-flow/issues

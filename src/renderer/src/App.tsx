@@ -1,305 +1,152 @@
-import React, { useCallback, useEffect, useState } from 'react'
-import { HomePage } from './pages/HomePage'
-import { SettingsPage } from './pages/SettingsPage'
-
-declare const window: Window & {
-  api: {
-    openSettings: () => void
-    minimize: () => void
-    hideToTray: () => void
-    getState: () => Promise<AppState>
-    onStateUpdate: (cb: (s: AppState) => void) => () => void
-    onLogEntry: (cb: (e: LogEntry) => void) => () => void
-    getSettings: () => Promise<Settings>
-    saveSettings: (s: Settings) => Promise<void>
-    browse: () => Promise<string | null>
-    listProcesses: () => Promise<Array<{ name: string }>>
-    onNavigate: (cb: (page: string) => void) => () => void
-    onUpdateStatus: (cb: (s: UpdateStatus) => void) => () => void
-    checkForUpdates: () => Promise<void>
-    installUpdate: () => void
-  }
-}
-
-export interface AppState {
-  leagueRunning: boolean
-  blitzRunning: boolean
-  valorantRunning: boolean
-  monitoringEnabled: boolean
-  blitzPathSet: boolean
-  leagueEnabled: boolean
-  valorantEnabled: boolean
-  blitzEnabled: boolean
-  porofessorRunning: boolean
-  porofessorPathSet: boolean
-  porofessorEnabled: boolean
-}
-
-export interface LogEntry {
-  timestamp: string
-  message: string
-  level: 'info' | 'warn' | 'error'
-}
-
-export interface HelperConfig {
-  id: string
-  path: string
-  processName?: string
-  displayName: string
-  detectedName: string
-  enabled: boolean
-  gameBindings: {
-    league: boolean
-    valorant: boolean
-  }
-  showOnOverview: boolean
-}
-
-export interface Settings {
-  blitzPath: string
-  blitzName: string
-  launchWithWindows: boolean
-  startMinimized: boolean
-  pollingInterval: number
-  monitoringEnabled: boolean
-  leagueEnabled: boolean
-  valorantEnabled: boolean
-  blitzEnabled: boolean
-  porofessorPath: string
-  porofessorName: string
-  porofessorEnabled: boolean
-  blitzVisible: boolean
-  porofessorVisible: boolean
-  themeColor: string
-  helpers: HelperConfig[]
-}
-
-export type Page = 'overview' | 'settings'
-
-export type UpdateStatus =
-  | { status: 'checking' }
-  | { status: 'available'; version: string }
-  | { status: 'not-available' }
-  | { status: 'downloading'; version: string; progress: number }
-  | { status: 'ready'; version: string }
-  | { status: 'error'; message: string }
-
-const DEFAULT_SETTINGS: Settings = {
-  blitzPath: '',
-  blitzName: '',
-  launchWithWindows: false,
-  startMinimized: false,
-  pollingInterval: 3,
-  monitoringEnabled: true,
-  leagueEnabled: true,
-  valorantEnabled: true,
-  blitzEnabled: false,
-  porofessorPath: '',
-  porofessorName: '',
-  porofessorEnabled: false,
-  blitzVisible: true,
-  porofessorVisible: true,
-  themeColor: '#d9e6ff',
-  helpers: [
-    {
-      id: 'helper-1',
-      path: '',
-      displayName: '',
-      detectedName: '',
-      enabled: false,
-      gameBindings: { league: true, valorant: true },
-      showOnOverview: true
-    },
-    {
-      id: 'helper-2',
-      path: '',
-      displayName: '',
-      detectedName: '',
-      enabled: false,
-      gameBindings: { league: true, valorant: false },
-      showOnOverview: true
-    }
-  ]
-}
+import { useEffect, useState } from 'react'
+import { helperLabel, type HelperConfig } from '../../shared/types'
+import { ActivityLog } from './components/ActivityLog'
+import { Bolt, Icon } from './components/controls'
+import { HelperPanel } from './components/HelperPanel'
+import { Home } from './components/Home'
+import { Notices } from './components/Notices'
+import { SettingsPanel } from './components/SettingsPanel'
+import { Sheet } from './components/Sheet'
+import { useAppData } from './lib/use-app-data'
+import { useSheets } from './lib/use-sheets'
 
 export default function App() {
-  const [appState, setAppState] = useState<AppState>({
-    leagueRunning: false,
-    blitzRunning: false,
-    valorantRunning: false,
-    monitoringEnabled: true,
-    blitzPathSet: false,
-    leagueEnabled: true,
-    valorantEnabled: true,
-    blitzEnabled: false,
-    porofessorRunning: false,
-    porofessorPathSet: false,
-    porofessorEnabled: false
-  })
-  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null)
-  const [updateDismissed, setUpdateDismissed] = useState(false)
-  const [logs, setLogs] = useState<LogEntry[]>([])
-  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
-  const [activePage, setActivePage] = useState<Page>('overview')
-
-  useEffect(() => {
-    if (!window.api) return undefined
-
-    try {
-      window.api.getState().then(setAppState).catch(console.error)
-      window.api.getSettings().then(setSettings).catch(console.error)
-      const unsubState = window.api.onStateUpdate(setAppState)
-      const unsubLog = window.api.onLogEntry((entry) =>
-        setLogs((prev) => [entry, ...prev].slice(0, 8))
-      )
-      const unsubNavigate = window.api.onNavigate((page) => {
-        if (page === 'settings') {
-          setActivePage('settings')
-        }
-      })
-      const unsubUpdate = window.api.onUpdateStatus(setUpdateStatus)
-
-      return () => {
-        unsubState()
-        unsubLog()
-        unsubNavigate()
-        unsubUpdate()
-      }
-    } catch (err) {
-      console.error('window.api error:', err)
-      return undefined
-    }
-  }, [])
-
-  const handleSaveSettings = useCallback(async (nextSettings: Settings) => {
-    await window.api.saveSettings(nextSettings)
-    setSettings(nextSettings)
-  }, [])
+  const data = useAppData()
+  const sheets = useSheets()
+  const { settings, state } = data
+  const ready = settings !== null && state !== null
 
   return (
-    <div className="app-shell">
-      <Titlebar
-        appState={appState}
-        activePage={activePage}
-        onSettings={() => setActivePage((page) => (page === 'settings' ? 'overview' : 'settings'))}
-        onMinimize={() => window.api.minimize()}
-        onClose={() => window.api.hideToTray()}
-      />
+    <div className="app">
+      <header className="titlebar">
+        <div className="titlebar-brand">
+          <Bolt className="titlebar-bolt" />
+          Riot Companion Helper
+        </div>
+        <div className="titlebar-buttons">
+          <button
+            type="button"
+            aria-label="Minimize"
+            title="Minimize"
+            onClick={window.api.minimize}
+          >
+            <Icon name="minimize" />
+          </button>
+          <button
+            type="button"
+            className="titlebar-close"
+            aria-label="Close to tray"
+            title="Close to tray. The app keeps running."
+            onClick={window.api.hide}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+      </header>
 
-      {updateStatus?.status === 'ready' && !updateDismissed && (
-        <UpdateBanner
-          version={updateStatus.version}
-          onInstall={() => window.api.installUpdate()}
-          onDismiss={() => setUpdateDismissed(true)}
-        />
-      )}
-
-      <main className="app-main">
-        {activePage === 'settings' ? (
-          <SettingsPage
-            settings={settings}
-            updateStatus={updateStatus}
-            onSaveSettings={handleSaveSettings}
-            onCheckForUpdates={() => window.api.checkForUpdates()}
-            onInstallUpdate={() => window.api.installUpdate()}
-          />
-        ) : (
-          <HomePage
-            appState={appState}
-            logs={logs}
-            settings={settings}
-            onSaveSettings={handleSaveSettings}
-          />
+      <main className="stage">
+        {ready && (
+          <>
+            <Home
+              settings={settings}
+              state={state}
+              logs={data.logs}
+              behind={sheets.depth > 0}
+              updateSettings={data.updateSettings}
+              addHelper={data.addHelper}
+              onOpen={sheets.open}
+            />
+            {sheets.items.map((entry, index) => {
+              const behind = sheets.items.slice(index + 1).some((above) => !above.closing)
+              const common = {
+                level: index,
+                closing: entry.closing,
+                behind,
+                onClose: sheets.closeTop
+              }
+              switch (entry.spec.kind) {
+                case 'settings':
+                  return (
+                    <Sheet key={entry.key} title="Settings" {...common}>
+                      <SettingsPanel
+                        settings={settings}
+                        state={state}
+                        update={data.update}
+                        version={data.version}
+                        updateSettings={data.updateSettings}
+                        addHelper={data.addHelper}
+                        onOpen={sheets.open}
+                      />
+                    </Sheet>
+                  )
+                case 'activity':
+                  return (
+                    <Sheet key={entry.key} title="Activity" {...common}>
+                      <ActivityLog logs={data.logs} />
+                    </Sheet>
+                  )
+                case 'helper': {
+                  const { id } = entry.spec
+                  return (
+                    <HelperSheet
+                      key={entry.key}
+                      helper={settings.helpers.find((h) => h.id === id)}
+                      {...common}
+                      data={data}
+                      onRemoved={sheets.closeTop}
+                    />
+                  )
+                }
+              }
+            })}
+          </>
         )}
+        <Notices
+          update={data.update}
+          saveError={data.saveError}
+          showUpdate={sheets.depth === 0}
+          onDismissError={data.dismissSaveError}
+        />
       </main>
     </div>
   )
 }
 
-function Titlebar({
-  appState,
-  activePage,
-  onSettings,
-  onMinimize,
-  onClose
+/** The editor sheet for one app. Keeps showing the last known app while it closes after removal. */
+function HelperSheet({
+  helper,
+  data,
+  onRemoved,
+  ...sheet
 }: {
-  appState: AppState
-  activePage: Page
-  onSettings: () => void
-  onMinimize: () => void
+  helper: HelperConfig | undefined
+  data: ReturnType<typeof useAppData>
+  onRemoved: () => void
+  level: number
+  closing: boolean
+  behind: boolean
   onClose: () => void
 }) {
-  const hasHelper = appState.blitzPathSet || appState.porofessorPathSet
-  const label = !hasHelper
-    ? 'Setup needed'
-    : appState.monitoringEnabled
-      ? 'Monitoring on'
-      : 'Monitoring off'
-  const statusClass = !hasHelper ? 'setup' : appState.monitoringEnabled ? 'running' : 'idle'
+  const [shown, setShown] = useState(helper)
+  useEffect(() => {
+    if (helper) setShown(helper)
+  }, [helper])
+
+  const current = helper ?? shown
+  if (!current || !data.settings) return null
 
   return (
-    <header className="titlebar">
-      <div className="titlebar-left">
-        <div className="app-mark">R</div>
-        <div className="app-name">Riot Companion Helper</div>
-        <div className={`titlebar-status ${statusClass}`}>{label}</div>
-      </div>
-      <div className="titlebar-actions">
-        <TitleButton
-          title={activePage === 'settings' ? 'Command center' : 'Settings'}
-          onClick={onSettings}
-        >
-          <span className="material-symbols-rounded icon titlebar-icon" aria-hidden="true">
-            settings
-          </span>
-        </TitleButton>
-        <TitleButton title="Minimize" onClick={onMinimize}>
-          -
-        </TitleButton>
-        <TitleButton title="Hide to tray" onClick={onClose}>
-          x
-        </TitleButton>
-      </div>
-    </header>
-  )
-}
-
-function UpdateBanner({
-  version,
-  onInstall,
-  onDismiss
-}: {
-  version: string
-  onInstall: () => void
-  onDismiss: () => void
-}) {
-  return (
-    <div className="update-banner">
-      <span>Update v{version} is ready.</span>
-      <div className="update-actions">
-        <button className="button compact" onClick={onInstall}>
-          Restart
-        </button>
-        <button className="text-button muted" onClick={onDismiss}>
-          Dismiss
-        </button>
-      </div>
-    </div>
-  )
-}
-
-function TitleButton({
-  title,
-  onClick,
-  children
-}: {
-  title: string
-  onClick: () => void
-  children: React.ReactNode
-}) {
-  return (
-    <button className="titlebar-button" onClick={onClick} title={title} aria-label={title}>
-      {children}
-    </button>
+    <Sheet title={helperLabel(current)} {...sheet}>
+      <HelperPanel
+        helper={current}
+        settings={data.settings}
+        running={data.state?.helpersRunning[current.id] ?? false}
+        onChange={(patch) => data.updateHelper(current.id, patch)}
+        onRemove={() => {
+          onRemoved()
+          data.removeHelper(current.id)
+        }}
+      />
+    </Sheet>
   )
 }
