@@ -1,76 +1,44 @@
-import { useEffect, useRef } from 'react'
+import type { CSSProperties } from 'react'
+import type { LogEntry } from '../../../shared/types'
+import { formatTime } from '../lib/display'
+import { Icon } from './controls'
 
-interface LogEntry {
-  timestamp: string
-  message: string
-  level: 'info' | 'warn' | 'error'
-}
+const LEVEL_TEXT = { info: '', warn: 'Warning', error: 'Error' } as const
 
-interface Props {
-  entries: LogEntry[]
-}
-
-const levelColor: Record<LogEntry['level'], string> = {
-  info: '#a0a0b8',
-  warn: '#f0a500',
-  error: '#e53935'
-}
-
-export function ActivityLog({ entries }: Props) {
-  const topRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    topRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [entries.length])
+/** Every log entry, newest first. Only the first few rows animate in. */
+export function ActivityLog({ logs }: { logs: LogEntry[] }) {
+  if (logs.length === 0) {
+    return (
+      <div className="empty">
+        <Icon name="activity" size={22} />
+        <p>Nothing has happened yet.</p>
+        <p className="empty-hint">
+          When a game starts or stops, the apps that open and close show up here.
+        </p>
+      </div>
+    )
+  }
 
   return (
-    <div
-      style={{ flex: 1, padding: '16px', display: 'flex', flexDirection: 'column', minHeight: 0 }}
-    >
-      <div
-        style={{
-          fontSize: 11,
-          fontWeight: 700,
-          letterSpacing: '0.1em',
-          color: '#555',
-          marginBottom: 10,
-          textTransform: 'uppercase'
-        }}
-      >
-        Activity Log
-      </div>
-      <div
-        style={{
-          flex: 1,
-          overflowY: 'auto',
-          background: '#13121f',
-          borderRadius: 8,
-          padding: '10px 12px',
-          border: '1px solid #2d2b45'
-        }}
-      >
-        {entries.length === 0 && (
-          <div style={{ color: '#444', fontSize: 12, textAlign: 'center', marginTop: 24 }}>
-            No activity yet
-          </div>
-        )}
-        <div ref={topRef} />
-        {entries.map((e, i) => (
-          <div
-            key={i}
-            style={{
-              display: 'flex',
-              gap: 10,
-              fontSize: 12,
-              marginBottom: 5,
-              lineHeight: 1.5
-            }}
-          >
-            <span style={{ color: '#444', minWidth: 58, flexShrink: 0 }}>{e.timestamp}</span>
-            <span style={{ color: levelColor[e.level] }}>{e.message}</span>
-          </div>
-        ))}
-      </div>
-    </div>
+    <ol className="log" aria-label="Activity, newest first">
+      {[...logs].reverse().map((entry, index) => (
+        <li
+          key={entry.id}
+          className={`log-entry level-${entry.level}`}
+          style={{ '--i': Math.min(index, 8) } as CSSProperties}
+        >
+          <time dateTime={new Date(entry.time).toISOString()}>{formatTime(entry.time)}</time>
+          <span className="log-message">
+            {entry.level !== 'info' && (
+              <span className="log-level">
+                <Icon name="warning" size={13} />
+                <span className="sr-only">{LEVEL_TEXT[entry.level]}: </span>
+              </span>
+            )}
+            {entry.message}
+          </span>
+        </li>
+      ))}
+    </ol>
   )
 }

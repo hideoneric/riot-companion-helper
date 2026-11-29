@@ -7,15 +7,7 @@ import eslintPluginReactRefresh from 'eslint-plugin-react-refresh'
 
 export default defineConfig(
   {
-    ignores: [
-      '**/node_modules',
-      '**/dist',
-      '**/out',
-      '.codex/**',
-      '.openclaude/**',
-      '.worktrees/**',
-      '.superpowers/**'
-    ]
+    ignores: ['**/node_modules', '**/dist', '**/out', '**/coverage', '.worktrees/**']
   },
   tseslint.configs.recommended,
   eslintPluginReact.configs.flat.recommended,

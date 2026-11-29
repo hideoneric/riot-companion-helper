@@ -1,190 +1,142 @@
 import Store from 'electron-store'
+import { randomUUID } from 'crypto'
+import {
+  isImageName,
+  MAX_HELPERS,
+  type AppSettings,
+  type HelperConfig,
+  type SettingsPatch
+} from '../shared/types'
 
-export interface HelperConfig {
-  id: string
-  path: string
-  processName?: string
-  displayName: string
-  detectedName: string
-  enabled: boolean
-  gameBindings: {
-    league: boolean
-    valorant: boolean
-  }
-  showOnOverview: boolean
-}
-
-export interface AppSettings {
-  blitzPath: string
-  blitzName: string
-  launchWithWindows: boolean
-  startMinimized: boolean
-  pollingInterval: number // seconds, 1-10
-  monitoringEnabled: boolean
-  leagueEnabled: boolean
-  valorantEnabled: boolean
-  blitzEnabled: boolean
-  porofessorPath: string
-  porofessorName: string
-  porofessorEnabled: boolean
-  blitzVisible: boolean
-  porofessorVisible: boolean
-  themeColor: string
-  helpers: HelperConfig[]
-}
-
-const DEFAULT_HELPERS: HelperConfig[] = [
-  {
-    id: 'helper-1',
-    path: '',
-    displayName: '',
-    detectedName: '',
-    enabled: false,
-    gameBindings: { league: true, valorant: true },
-    showOnOverview: true
-  },
-  {
-    id: 'helper-2',
-    path: '',
-    displayName: '',
-    detectedName: '',
-    enabled: false,
-    gameBindings: { league: true, valorant: false },
-    showOnOverview: true
-  }
-]
-
-const DEFAULTS: AppSettings = {
-  blitzPath: '',
-  blitzName: '',
-  launchWithWindows: false,
-  startMinimized: false,
-  pollingInterval: 3,
+export const DEFAULT_SETTINGS: AppSettings = {
+  helpers: [],
   monitoringEnabled: true,
   leagueEnabled: true,
   valorantEnabled: true,
-  blitzEnabled: false,
-  porofessorPath: '',
-  porofessorName: '',
-  porofessorEnabled: false,
-  blitzVisible: true,
-  porofessorVisible: true,
-  themeColor: '#d9e6ff',
-  helpers: DEFAULT_HELPERS
+  pollingInterval: 3,
+  launchWithWindows: false,
+  startMinimized: false
 }
 
-const store = new Store<AppSettings>({ defaults: DEFAULTS })
+/** Keys written by versions before 2.1 that nothing reads any more. */
+const LEGACY_KEYS = [
+  'blitzPath',
+  'blitzName',
+  'blitzEnabled',
+  'blitzVisible',
+  'porofessorPath',
+  'porofessorName',
+  'porofessorEnabled',
+  'porofessorVisible',
+  'themeColor'
+]
+
+const APP_PATH = /\.(exe|lnk)$/i
+
+let store: Store<AppSettings> | null = null
+let cached: AppSettings | null = null
+
+function getStore(): Store<AppSettings> {
+  store ??= new Store<AppSettings>({ defaults: DEFAULT_SETTINGS })
+  return store
+}
 
 export function getSettings(): AppSettings {
-  const storedHelpers = (
-    store as unknown as {
-      get: (key: string, defaultValue: HelperConfig[] | null) => HelperConfig[] | null
-    }
-  ).get('helpers', null)
-  const helpers = normalizeHelpers(storedHelpers ?? legacyHelpersFromStore())
-  const [primaryHelper, secondaryHelper] = helpers
+  if (cached) return cached
+  const s = getStore()
+  const raw = s.store as unknown as Record<string, unknown>
+  // Versions before 2.0 kept the apps in blitzPath and porofessorPath instead of helpers.
+  const migrated = sanitizeHelpers(raw.helpers).length === 0 && legacyHelpers(raw)
+  if (migrated) raw.helpers = migrated
+  for (const key of LEGACY_KEYS) {
+    if (s.has(key)) s.delete(key as keyof AppSettings)
+  }
+  cached = sanitizeSettings(raw)
+  if (migrated) s.set({ helpers: cached.helpers })
+  return cached
+}
+
+/** Merges a patch into the current settings, validates the result and persists it in one write. */
+export function updateSettings(patch: SettingsPatch): AppSettings {
+  const next = sanitizeSettings({ ...getSettings(), ...patch })
+  getStore().set(next)
+  cached = next
+  return next
+}
+
+/** Turns untrusted input (the settings file or a renderer patch) into valid settings. */
+export function sanitizeSettings(input: unknown): AppSettings {
+  const raw = isObject(input) ? input : {}
+  const bool = (key: keyof AppSettings): boolean =>
+    typeof raw[key] === 'boolean' ? (raw[key] as boolean) : (DEFAULT_SETTINGS[key] as boolean)
 
   return {
-    blitzPath: primaryHelper?.path ?? '',
-    blitzName: primaryHelper?.displayName ?? '',
-    launchWithWindows: store.get('launchWithWindows', DEFAULTS.launchWithWindows),
-    startMinimized: store.get('startMinimized', DEFAULTS.startMinimized),
-    pollingInterval: store.get('pollingInterval', DEFAULTS.pollingInterval),
-    monitoringEnabled: store.get('monitoringEnabled', DEFAULTS.monitoringEnabled),
-    leagueEnabled: store.get('leagueEnabled', DEFAULTS.leagueEnabled),
-    valorantEnabled: store.get('valorantEnabled', DEFAULTS.valorantEnabled),
-    blitzEnabled: primaryHelper?.enabled ?? false,
-    porofessorPath: secondaryHelper?.path ?? '',
-    porofessorName: secondaryHelper?.displayName ?? '',
-    porofessorEnabled: secondaryHelper?.enabled ?? false,
-    blitzVisible: primaryHelper?.showOnOverview ?? true,
-    porofessorVisible: secondaryHelper?.showOnOverview ?? true,
-    themeColor: DEFAULTS.themeColor,
-    helpers
+    helpers: sanitizeHelpers(raw.helpers),
+    monitoringEnabled: bool('monitoringEnabled'),
+    leagueEnabled: bool('leagueEnabled'),
+    valorantEnabled: bool('valorantEnabled'),
+    pollingInterval: clampInterval(raw.pollingInterval),
+    launchWithWindows: bool('launchWithWindows'),
+    startMinimized: bool('startMinimized')
   }
 }
 
-export function saveSettings(s: AppSettings): void {
-  const helpers = normalizeHelpers(s.helpers ?? legacyHelpersFromSettings(s))
-  const [primaryHelper, secondaryHelper] = helpers
-
-  store.set('helpers', helpers)
-  store.set('blitzPath', primaryHelper?.path ?? '')
-  store.set('blitzName', primaryHelper?.displayName ?? '')
-  store.set('launchWithWindows', s.launchWithWindows)
-  store.set('startMinimized', s.startMinimized)
-  store.set('pollingInterval', s.pollingInterval)
-  store.set('monitoringEnabled', s.monitoringEnabled)
-  store.set('leagueEnabled', s.leagueEnabled)
-  store.set('valorantEnabled', s.valorantEnabled)
-  store.set('blitzEnabled', primaryHelper?.enabled ?? false)
-  store.set('porofessorPath', secondaryHelper?.path ?? '')
-  store.set('porofessorName', secondaryHelper?.displayName ?? '')
-  store.set('porofessorEnabled', secondaryHelper?.enabled ?? false)
-  store.set('blitzVisible', primaryHelper?.showOnOverview ?? true)
-  store.set('porofessorVisible', secondaryHelper?.showOnOverview ?? true)
-  store.set('themeColor', DEFAULTS.themeColor)
-}
-
-function legacyHelpersFromSettings(s: AppSettings): HelperConfig[] {
-  return [
-    {
-      ...DEFAULT_HELPERS[0],
-      path: s.blitzPath,
-      displayName: s.blitzName,
-      enabled: !!s.blitzPath && s.blitzEnabled,
-      showOnOverview: s.blitzVisible
-    },
-    {
-      ...DEFAULT_HELPERS[1],
-      path: s.porofessorPath,
-      displayName: s.porofessorName,
-      enabled: !!s.porofessorPath && s.porofessorEnabled,
-      showOnOverview: s.porofessorVisible
-    }
+/** Helpers built from the pre-2.0 keys, or false when those keys hold no app. */
+function legacyHelpers(raw: Record<string, unknown>): unknown[] | false {
+  const helpers = [
+    { id: 'helper-1', path: raw.blitzPath, enabled: raw.blitzEnabled },
+    { id: 'helper-2', path: raw.porofessorPath, enabled: raw.porofessorEnabled }
   ]
+  return sanitizeHelpers(helpers).length > 0 && helpers
 }
 
-function legacyHelpersFromStore(): HelperConfig[] {
-  const blitzPath = store.get('blitzPath', DEFAULTS.blitzPath)
-  const porofessorPath = store.get('porofessorPath', DEFAULTS.porofessorPath)
+function sanitizeHelpers(input: unknown): HelperConfig[] {
+  if (!Array.isArray(input)) return []
+  const seen = new Set<string>()
+  const helpers: HelperConfig[] = []
 
-  return [
-    {
-      ...DEFAULT_HELPERS[0],
-      path: blitzPath,
-      displayName: store.get('blitzName', DEFAULTS.blitzName),
-      enabled: !!blitzPath && store.get('blitzEnabled', true),
-      showOnOverview: store.get('blitzVisible', DEFAULTS.blitzVisible)
-    },
-    {
-      ...DEFAULT_HELPERS[1],
-      path: porofessorPath,
-      displayName: store.get('porofessorName', DEFAULTS.porofessorName),
-      enabled: !!porofessorPath && store.get('porofessorEnabled', true),
-      showOnOverview: store.get('porofessorVisible', DEFAULTS.porofessorVisible)
-    }
-  ]
-}
+  for (const [index, item] of input.entries()) {
+    if (!isObject(item) || typeof item.path !== 'string') continue
+    const path = item.path.trim()
+    // Older versions kept empty placeholder slots; those are dropped.
+    if (!APP_PATH.test(path)) continue
 
-function normalizeHelpers(helpers: HelperConfig[] | undefined): HelperConfig[] {
-  const byId = new Map((helpers ?? []).map((helper) => [helper.id, helper]))
+    let id = typeof item.id === 'string' && item.id ? item.id : randomUUID()
+    if (seen.has(id)) id = randomUUID()
+    seen.add(id)
 
-  return DEFAULT_HELPERS.map((defaultHelper) => {
-    const stored = byId.get(defaultHelper.id)
+    const processName = typeof item.processName === 'string' ? item.processName.trim() : ''
+    const bindings = isObject(item.gameBindings) ? item.gameBindings : {}
 
-    return {
-      ...defaultHelper,
-      ...stored,
-      path: stored?.path ?? defaultHelper.path,
-      displayName: stored?.displayName ?? defaultHelper.displayName,
-      detectedName: stored?.detectedName ?? defaultHelper.detectedName,
-      enabled: !!stored?.path && (stored?.enabled ?? defaultHelper.enabled),
+    helpers.push({
+      id,
+      path,
+      processName: isImageName(processName) ? processName : '',
+      enabled: item.enabled !== false,
+      // Before 2.1 only the first slot (Blitz) was closed while no game ran, so settings
+      // saved without this field keep that behaviour.
+      closeWhenIdle: typeof item.closeWhenIdle === 'boolean' ? item.closeWhenIdle : index === 0,
       gameBindings: {
-        league: stored?.gameBindings?.league ?? defaultHelper.gameBindings.league,
-        valorant: stored?.gameBindings?.valorant ?? defaultHelper.gameBindings.valorant
-      },
-      showOnOverview: stored?.showOnOverview ?? defaultHelper.showOnOverview
-    }
-  })
+        league: bindings.league !== false,
+        valorant: bindings.valorant !== false
+      }
+    })
+    if (helpers.length === MAX_HELPERS) break
+  }
+  return helpers
+}
+
+function clampInterval(value: unknown): number {
+  const n = typeof value === 'number' ? Math.round(value) : NaN
+  return Number.isFinite(n) ? Math.min(10, Math.max(1, n)) : DEFAULT_SETTINGS.pollingInterval
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** Test hook: forget the cached settings and store instance. */
+export function resetSettingsCacheForTests(): void {
+  store = null
+  cached = null
 }
