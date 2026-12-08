@@ -8,7 +8,7 @@ const blitz: HelperConfig = {
   processName: '',
   enabled: true,
   closeWhenIdle: true,
-  gameBindings: { league: true, valorant: true }
+  gameBindings: { league: true, valorant: true, tft: true }
 }
 
 const porofessor: HelperConfig = {
@@ -17,7 +17,7 @@ const porofessor: HelperConfig = {
   processName: 'Porofessor.exe',
   enabled: true,
   closeWhenIdle: true,
-  gameBindings: { league: true, valorant: false }
+  gameBindings: { league: true, valorant: false, tft: false }
 }
 
 function makeSettings(patch: Partial<AppSettings> = {}): AppSettings {
@@ -26,6 +26,7 @@ function makeSettings(patch: Partial<AppSettings> = {}): AppSettings {
     monitoringEnabled: true,
     leagueEnabled: true,
     valorantEnabled: true,
+    tftEnabled: true,
     pollingInterval: 3,
     launchWithWindows: false,
     startMinimized: false,
@@ -112,7 +113,7 @@ describe('Poller', () => {
 
     expect(poller.getState()).toMatchObject({
       watching: false,
-      gamesRunning: { league: false, valorant: false },
+      gamesRunning: { league: false, valorant: false, tft: false },
       helpersRunning: {}
     })
     expect(poller.anyGameRunning).toBe(false)
@@ -141,6 +142,37 @@ describe('Poller', () => {
     running('VALORANT.exe')
     await start()
     running('LeagueClient.exe')
+    await poller.tick()
+    expect(deps.launch).not.toHaveBeenCalled()
+  })
+
+  it.each(['TFTClient.exe', 'TFTClient-Win64-Shipping.exe'])(
+    'starts a helper when the TFT client runs as %s',
+    async (imageName) => {
+      await start()
+      running(imageName)
+      await poller.tick()
+
+      expect(deps.launch).toHaveBeenCalledWith(blitz.path)
+      expect(poller.getState().gamesRunning).toEqual({ league: false, valorant: false, tft: true })
+      expect(messages()).toContain('Teamfight Tactics started')
+    }
+  )
+
+  it('closes a helper when TFT closes and respects the TFT switch and binding', async () => {
+    running('TFTClient.exe', 'Blitz.exe')
+    await start()
+    running('Blitz.exe')
+    await poller.tick()
+    expect(deps.close).toHaveBeenCalledWith('Blitz.exe')
+
+    deps.launch.mockClear()
+    poller.applySettings(makeSettings({ tftEnabled: false }))
+    running('TFTClient.exe')
+    await poller.tick()
+    expect(deps.launch).not.toHaveBeenCalled()
+
+    poller.applySettings(makeSettings({ helpers: [porofessor] }))
     await poller.tick()
     expect(deps.launch).not.toHaveBeenCalled()
   })

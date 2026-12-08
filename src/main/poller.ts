@@ -2,6 +2,7 @@ import {
   GAMES,
   helperImageName,
   helperLabel,
+  noGamesRunning,
   type AppSettings,
   type AppState,
   type GameId,
@@ -45,7 +46,7 @@ export class Poller {
     this.settings = settings
     this.state = {
       watching: false,
-      gamesRunning: { league: false, valorant: false },
+      gamesRunning: noGamesRunning(),
       helpersRunning: {},
       detectionError: null
     }
@@ -96,7 +97,7 @@ export class Poller {
     // Without polling the last snapshot goes stale, so the UI shows nothing as running.
     this.setState({
       watching: false,
-      gamesRunning: { league: false, valorant: false },
+      gamesRunning: noGamesRunning(),
       helpersRunning: {},
       detectionError: null
     })
@@ -137,7 +138,7 @@ export class Poller {
     const has = (imageName: string): boolean => processes.has(imageName.toLowerCase())
     const gamesRunning = {} as Record<GameId, boolean>
     for (const game of GAMES) {
-      const running = has(game.processName)
+      const running = game.processNames.some(has)
       if (running !== this.state.gamesRunning[game.id]) {
         this.deps.log('info', `${game.name} ${running ? 'started' : 'closed'}`)
       }

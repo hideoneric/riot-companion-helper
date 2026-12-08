@@ -5,11 +5,11 @@ import {
   helperImageName,
   helperLabel,
   isImageName,
+  joinNames,
   type AppSettings,
   type HelperConfig
 } from '../../../shared/types'
 import { LOGOS, SHORT_NAMES } from '../lib/display'
-import { joinNames } from '../lib/status'
 import { Icon, Row, Switch } from './controls'
 
 interface Props {

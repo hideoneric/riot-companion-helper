@@ -76,7 +76,8 @@ describe('settings store', () => {
         processName: 'Blitz.exe',
         enabled: true,
         closeWhenIdle: true,
-        gameBindings: { league: true, valorant: false }
+        // Saved before TFT support, so TFT follows the League binding.
+        gameBindings: { league: true, valorant: false, tft: true }
       }
     ])
     expect(files.data).not.toHaveProperty('blitzPath')
@@ -135,7 +136,7 @@ describe('sanitizeSettings', () => {
       processName: '',
       enabled: true,
       closeWhenIdle: false,
-      gameBindings: { league: true, valorant: true }
+      gameBindings: { league: true, valorant: true, tft: true }
     })
     // Duplicate ids get a fresh one.
     expect(settings.helpers[1].id).not.toBe('b')
@@ -156,6 +157,25 @@ describe('sanitizeSettings', () => {
       sanitizeSettings({ helpers: [{ path: 'C:\\a.exe', closeWhenIdle: false }] }).helpers[0]
         .closeWhenIdle
     ).toBe(false)
+  })
+
+  it('validates the TFT switch and binding', () => {
+    expect(sanitizeSettings({}).tftEnabled).toBe(true)
+    expect(sanitizeSettings({ tftEnabled: false }).tftEnabled).toBe(false)
+    expect(sanitizeSettings({ tftEnabled: 'no' }).tftEnabled).toBe(true)
+    const helper = sanitizeSettings({
+      helpers: [{ path: 'C:\\a.exe', gameBindings: { league: true, valorant: true, tft: false } }]
+    }).helpers[0]
+    expect(helper.gameBindings.tft).toBe(false)
+    // Apps saved before TFT support follow their League binding.
+    const [leagueApp, valorantApp] = sanitizeSettings({
+      helpers: [
+        { path: 'C:\\a.exe', gameBindings: { league: true, valorant: false } },
+        { path: 'C:\\b.exe', gameBindings: { league: false, valorant: true } }
+      ]
+    }).helpers
+    expect(leagueApp.gameBindings.tft).toBe(true)
+    expect(valorantApp.gameBindings.tft).toBe(false)
   })
 
   it('clamps the polling interval', () => {

@@ -1040,6 +1040,16 @@ ol {
   gap: 6px;
 }
 
+/* Three game toggles don't fit beside the row text, so they go below it. */
+.row:has(.toggles) {
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+
+.row:has(.toggles) .row-text {
+  flex-basis: 100%;
+}
+
 .toggle {
   display: inline-flex;
   align-items: center;

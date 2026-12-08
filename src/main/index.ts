@@ -1,6 +1,6 @@
 import { BrowserWindow, Menu, app, shell } from 'electron'
 import * as path from 'path'
-import { GAMES, type AppSettings, type LogEntry, type LogLevel } from '../shared/types'
+import { GAMES, joinNames, type AppSettings, type LogEntry, type LogLevel } from '../shared/types'
 import { registerIpcHandlers } from './ipc-handlers'
 import { closeApp, launchApp, withShortcutTargets } from './launcher'
 import { Poller } from './poller'
@@ -71,7 +71,7 @@ function run(): void {
     if (!state.watching) return 'All companion apps are off'
     if (state.detectionError) return "Can't read running processes"
     const running = GAMES.filter((game) => state.gamesRunning[game.id]).map((game) => game.name)
-    return running.length ? `${running.join(' and ')} running` : 'Watching for games'
+    return running.length ? `${joinNames(running)} running` : 'Watching for games'
   }
 
   function changeSettings(patch: Partial<AppSettings>): AppSettings {

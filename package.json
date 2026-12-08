@@ -2,7 +2,7 @@
   "name": "riot-companion-helper",
   "version": "2.1.0",
   "private": true,
-  "description": "Opens Blitz and other companion apps when League of Legends or Valorant starts, and closes them afterwards.",
+  "description": "Opens Blitz and other companion apps when League of Legends, Valorant or Teamfight Tactics starts, and closes them afterwards.",
   "author": "hideoneric",
   "homepage": "https://github.com/hideoneric/riot-companion-helper",
   "repository": {
