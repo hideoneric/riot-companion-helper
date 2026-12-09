@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type {
-  AppSettings,
-  AppState,
-  HelperConfig,
-  LogEntry,
-  SettingsPatch,
-  UpdateStatus
+import {
+  allGamesBound,
+  type AppSettings,
+  type AppState,
+  type HelperConfig,
+  type LogEntry,
+  type SettingsPatch,
+  type UpdateStatus
 } from '../../../shared/types'
 
 const MAX_LOGS = 200
@@ -121,7 +122,7 @@ export function useAppData(): AppData {
           processName: '',
           enabled: true,
           closeWhenIdle: true,
-          gameBindings: { league: true, valorant: true }
+          gameBindings: allGamesBound()
         }
       ]),
     removeHelper: (id) => setHelpers((helpers) => helpers.filter((h) => h.id !== id))

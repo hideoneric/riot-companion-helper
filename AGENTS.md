@@ -1,6 +1,6 @@
 # Riot Companion Helper
 
-A Windows-only Electron tray app. It watches for League of Legends (`LeagueClient.exe`) and Valorant (`VALORANT.exe`), starts configured companion apps such as Blitz when a bound game opens, and closes them when none of their games run.
+A Windows-only Electron tray app. It watches for League of Legends (`LeagueClient.exe`), Valorant (`VALORANT.exe`) and Teamfight Tactics (`TFTClient.exe`, its own client), starts configured companion apps such as Blitz when a bound game opens, and closes them when none of their games run.
 
 Stack: Electron 39, electron-vite 5, React 19, TypeScript 5, electron-store 8, electron-updater, electron-builder (NSIS, x64).
 

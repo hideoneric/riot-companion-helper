@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   monitoringEnabled: true,
   leagueEnabled: true,
   valorantEnabled: true,
+  tftEnabled: true,
   pollingInterval: 3,
   launchWithWindows: false,
   startMinimized: false
@@ -75,6 +76,7 @@ export function sanitizeSettings(input: unknown): AppSettings {
     monitoringEnabled: bool('monitoringEnabled'),
     leagueEnabled: bool('leagueEnabled'),
     valorantEnabled: bool('valorantEnabled'),
+    tftEnabled: bool('tftEnabled'),
     pollingInterval: clampInterval(raw.pollingInterval),
     launchWithWindows: bool('launchWithWindows'),
     startMinimized: bool('startMinimized')
@@ -118,7 +120,10 @@ function sanitizeHelpers(input: unknown): HelperConfig[] {
       closeWhenIdle: typeof item.closeWhenIdle === 'boolean' ? item.closeWhenIdle : index === 0,
       gameBindings: {
         league: bindings.league !== false,
-        valorant: bindings.valorant !== false
+        valorant: bindings.valorant !== false,
+        // TFT used to run inside the League client, so apps saved before TFT had its own
+        // client keep following it wherever they followed League.
+        tft: typeof bindings.tft === 'boolean' ? bindings.tft : bindings.league !== false
       }
     })
     if (helpers.length === MAX_HELPERS) break

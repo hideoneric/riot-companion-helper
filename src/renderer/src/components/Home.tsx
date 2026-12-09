@@ -228,8 +228,8 @@ function SetupChoices({ onAdd }: { onAdd: (path: string) => void }) {
         </span>
       </button>
       <p className="setup-note" style={{ '--i': 2 } as CSSProperties}>
-        It opens when League of Legends or Valorant starts and closes when you stop playing. You can
-        add more apps later in Settings.
+        It opens when League of Legends, Valorant or TFT starts and closes when you stop playing.
+        You can add more apps later in Settings.
       </p>
     </div>
   )

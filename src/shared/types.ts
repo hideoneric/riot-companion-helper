@@ -1,25 +1,48 @@
 // Types and pure helpers shared by the main process, preload and renderer.
 
-export type GameId = 'league' | 'valorant'
+export type GameId = 'league' | 'valorant' | 'tft'
 
 export interface Game {
   id: GameId
   name: string
-  /** Image name of the process that means "this game is open". */
-  processName: string
+  /** Image names of the processes that mean "this game is open". Any one of them counts. */
+  processNames: readonly string[]
   /** Settings key that turns automation for this game on or off. */
-  enabledKey: 'leagueEnabled' | 'valorantEnabled'
+  enabledKey: 'leagueEnabled' | 'valorantEnabled' | 'tftEnabled'
 }
 
 export const GAMES: readonly Game[] = [
   {
     id: 'league',
     name: 'League of Legends',
-    processName: 'LeagueClient.exe',
+    processNames: ['LeagueClient.exe'],
     enabledKey: 'leagueEnabled'
   },
-  { id: 'valorant', name: 'Valorant', processName: 'VALORANT.exe', enabledKey: 'valorantEnabled' }
+  {
+    id: 'valorant',
+    name: 'Valorant',
+    processNames: ['VALORANT.exe'],
+    enabledKey: 'valorantEnabled'
+  },
+  {
+    // TFT has its own client, separate from League. TFTClient.exe starts the Unreal
+    // executable, so either one means the game is open.
+    id: 'tft',
+    name: 'Teamfight Tactics',
+    processNames: ['TFTClient.exe', 'TFTClient-Win64-Shipping.exe'],
+    enabledKey: 'tftEnabled'
+  }
 ]
+
+/** Every game marked as not running. */
+export function noGamesRunning(): Record<GameId, boolean> {
+  return { league: false, valorant: false, tft: false }
+}
+
+/** Every game bound to a companion app, the default for a new app. */
+export function allGamesBound(): Record<GameId, boolean> {
+  return { league: true, valorant: true, tft: true }
+}
 
 export interface HelperConfig {
   id: string
@@ -38,6 +61,7 @@ export interface AppSettings {
   monitoringEnabled: boolean
   leagueEnabled: boolean
   valorantEnabled: boolean
+  tftEnabled: boolean
   /** Seconds between process checks, 1-10. */
   pollingInterval: number
   launchWithWindows: boolean
@@ -77,12 +101,12 @@ export type UpdateStatus =
 export const MAX_HELPERS = 4
 export const POLLING_INTERVALS = [1, 2, 3, 5, 10] as const
 
-/** File name of a Windows path, without directories. */
 /** A bare image name such as "Blitz.exe": no directories and no characters Windows forbids. */
 export function isImageName(name: string): boolean {
   return /^[^\\/:*?"<>|]+\.exe$/i.test(name)
 }
 
+/** File name of a Windows path, without directories. */
 export function fileName(filePath: string): string {
   return filePath.split(/[\\/]/).pop() ?? ''
 }
@@ -98,4 +122,10 @@ export function helperImageName(helper: Pick<HelperConfig, 'path' | 'processName
 export function helperLabel(helper: Pick<HelperConfig, 'path' | 'processName'>): string {
   const source = fileName(helper.path) || helper.processName
   return source.replace(/\.(exe|lnk)$/i, '') || 'Companion app'
+}
+
+/** "A", "A and B", "A, B and C". */
+export function joinNames(names: string[], conjunction: 'and' | 'or' = 'and'): string {
+  if (names.length <= 1) return names[0] ?? ''
+  return `${names.slice(0, -1).join(', ')} ${conjunction} ${names[names.length - 1]}`
 }

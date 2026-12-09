@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { describeStatus, joinNames } from '../src/renderer/src/lib/status'
-import { helperImageName, helperLabel, type AppSettings, type AppState } from '../src/shared/types'
+import { describeStatus } from '../src/renderer/src/lib/status'
+import {
+  helperImageName,
+  helperLabel,
+  joinNames,
+  type AppSettings,
+  type AppState
+} from '../src/shared/types'
 
 const blitz = {
   id: 'blitz',
@@ -8,7 +14,7 @@ const blitz = {
   processName: '',
   enabled: true,
   closeWhenIdle: true,
-  gameBindings: { league: true, valorant: true }
+  gameBindings: { league: true, valorant: true, tft: true }
 }
 
 const settings = (patch: Partial<AppSettings> = {}): AppSettings => ({
@@ -16,6 +22,7 @@ const settings = (patch: Partial<AppSettings> = {}): AppSettings => ({
   monitoringEnabled: true,
   leagueEnabled: true,
   valorantEnabled: true,
+  tftEnabled: true,
   pollingInterval: 3,
   launchWithWindows: false,
   startMinimized: false,
@@ -24,7 +31,7 @@ const settings = (patch: Partial<AppSettings> = {}): AppSettings => ({
 
 const state = (patch: Partial<AppState> = {}): AppState => ({
   watching: true,
-  gamesRunning: { league: false, valorant: false },
+  gamesRunning: { league: false, valorant: false, tft: false },
   helpersRunning: {},
   detectionError: null,
   ...patch
@@ -43,14 +50,17 @@ describe('describeStatus', () => {
     expect(describeStatus(settings(), state())).toEqual({
       tone: 'watching',
       title: 'Watching for games',
-      detail: 'Blitz opens when League of Legends or Valorant starts.'
+      detail: 'Blitz opens when League of Legends, Valorant or Teamfight Tactics starts.'
     })
   })
 
   it('describes a live game and the open apps', () => {
     const summary = describeStatus(
       settings(),
-      state({ gamesRunning: { league: true, valorant: false }, helpersRunning: { blitz: true } })
+      state({
+        gamesRunning: { league: true, valorant: false, tft: false },
+        helpersRunning: { blitz: true }
+      })
     )
     expect(summary).toMatchObject({
       tone: 'live',

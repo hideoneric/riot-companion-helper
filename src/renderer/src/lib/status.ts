@@ -1,6 +1,7 @@
 import {
   GAMES,
   helperLabel,
+  joinNames,
   type AppSettings,
   type AppState,
   type GameId,
@@ -69,7 +70,7 @@ export function describeStatus(settings: AppSettings, state: AppState): StatusSu
     return {
       tone: 'off',
       title: 'No games selected',
-      detail: 'Turn on League of Legends or Valorant below.'
+      detail: 'Turn on a game below.'
     }
   }
   const apps = joinNames(enabledHelpers.map(helperLabel))
@@ -88,9 +89,4 @@ export function describeStatus(settings: AppSettings, state: AppState): StatusSu
 /** Enabled helpers that follow a game. */
 export function helpersForGame(settings: AppSettings, game: GameId): HelperConfig[] {
   return settings.helpers.filter((helper) => helper.enabled && helper.gameBindings[game])
-}
-
-export function joinNames(names: string[], conjunction: 'and' | 'or' = 'and'): string {
-  if (names.length <= 1) return names[0] ?? ''
-  return `${names.slice(0, -1).join(', ')} ${conjunction} ${names[names.length - 1]}`
 }

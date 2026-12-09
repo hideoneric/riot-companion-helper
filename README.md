@@ -1,18 +1,18 @@
 # Riot Companion Helper
 
-> Opens Blitz when League of Legends or Valorant starts, and closes it when you stop playing.
+> Opens Blitz when League of Legends, Valorant or Teamfight Tactics starts, and closes it when you stop playing.
 
 [![Version](https://img.shields.io/github/v/release/hideoneric/riot-companion-helper?label=version&color=7c5cbf)](https://github.com/hideoneric/riot-companion-helper/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-blue)](https://github.com/hideoneric/riot-companion-helper/releases/latest)
 [![CI](https://github.com/hideoneric/riot-companion-helper/actions/workflows/ci.yml/badge.svg)](https://github.com/hideoneric/riot-companion-helper/actions/workflows/ci.yml)
 
-Riot Companion Helper is a small Windows tray app. It watches for League of Legends and Valorant and starts your companion apps (Blitz, Porofessor, or anything else) when a game opens. When no game needs them, it closes them again.
+Riot Companion Helper is a small Windows tray app. It watches for League of Legends, Valorant and Teamfight Tactics (TFT) and starts your companion apps (Blitz, Porofessor, or anything else) when a game opens. When no game needs them, it closes them again.
 
 **[Website](https://hideoneric.github.io/riot-companion-helper/) · [Download](https://github.com/hideoneric/riot-companion-helper/releases/latest)**
 
 ## Features
 
-- Starts up to four companion apps, each tied to League of Legends, Valorant or both.
+- Starts up to four companion apps, each tied to any mix of League of Legends, Valorant and TFT.
 - Closes each app when none of its games are running. You can turn this off per app.
 - Finds a standard Blitz install on first launch.
 - Accepts `.exe` files and `.lnk` shortcuts.
@@ -30,17 +30,17 @@ Closing the window keeps the app running in the tray. Use **Quit** in the tray m
 
 ## Settings
 
-| Setting                       | What it does                                                                                                                                        | Default    |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| Companion apps                | The programs to start. Each has its own on/off switch, games, and process name.                                                                     | None       |
-| Opens with                    | Which games start this app.                                                                                                                         | Both games |
-| Close when no game is running | Closes the app whenever none of its games are open, even if you started it yourself.                                                                | On         |
-| Process name                  | The process the app looks for to tell whether the companion app is open. Taken from the file name for `.exe` files; shortcuts (`.lnk`) need it set. | From file  |
-| Games (home screen)           | Turns automation on or off for League of Legends and Valorant.                                                                                      | On         |
-| Monitoring (home screen)      | Pauses everything. Also in the tray menu.                                                                                                           | On         |
-| Check for games every         | 1, 2, 3, 5 or 10 seconds.                                                                                                                           | 3 seconds  |
-| Start with Windows            | Registers the app to start when you sign in.                                                                                                        | Off        |
-| Start hidden in the tray      | Keeps the window closed at startup.                                                                                                                 | Off        |
+| Setting                       | What it does                                                                                                                                        | Default   |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| Companion apps                | The programs to start. Each has its own on/off switch, games, and process name.                                                                     | None      |
+| Opens with                    | Which games start this app.                                                                                                                         | All games |
+| Close when no game is running | Closes the app whenever none of its games are open, even if you started it yourself.                                                                | On        |
+| Process name                  | The process the app looks for to tell whether the companion app is open. Taken from the file name for `.exe` files; shortcuts (`.lnk`) need it set. | From file |
+| Games (home screen)           | Turns automation on or off for League of Legends, Valorant and TFT.                                                                                 | On        |
+| Monitoring (home screen)      | Pauses everything. Also in the tray menu.                                                                                                           | On        |
+| Check for games every         | 1, 2, 3, 5 or 10 seconds.                                                                                                                           | 3 seconds |
+| Start with Windows            | Registers the app to start when you sign in.                                                                                                        | Off       |
+| Start hidden in the tray      | Keeps the window closed at startup.                                                                                                                 | Off       |
 
 Settings are stored in `%APPDATA%\Riot Companion Helper\config.json`.
 
