@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeStatus } from '../src/renderer/src/lib/status'
+import { describeLamp, describeStatus } from '../src/renderer/src/lib/status'
 import {
   helperImageName,
   helperLabel,
@@ -50,22 +50,63 @@ describe('describeStatus', () => {
     expect(describeStatus(settings(), state())).toEqual({
       tone: 'watching',
       title: 'Watching for games',
-      detail: 'Blitz opens when League of Legends, Valorant or Teamfight Tactics starts.'
+      detail: 'Blitz opens when League, Valorant or TFT starts.'
     })
   })
 
-  it('describes a live game and the open apps', () => {
-    const summary = describeStatus(
-      settings(),
-      state({
-        gamesRunning: { league: true, valorant: false, tft: false },
-        helpersRunning: { blitz: true }
+  describe('while a game runs', () => {
+    const poro = {
+      ...blitz,
+      id: 'poro',
+      path: 'C:\\Apps\\Porofessor.exe',
+      closeWhenIdle: false,
+      gameBindings: { league: true, valorant: false, tft: false }
+    }
+    const league = { league: true, valorant: false, tft: false }
+
+    it('leads with the open apps and says what happens when the game ends', () => {
+      expect(
+        describeStatus(settings(), state({ gamesRunning: league, helpersRunning: { blitz: true } }))
+      ).toEqual({
+        tone: 'live',
+        title: 'Blitz is open',
+        detail: 'It closes when you stop playing.'
       })
-    )
-    expect(summary).toMatchObject({
-      tone: 'live',
-      title: 'League of Legends is running',
-      detail: 'Blitz is open.'
+      expect(
+        describeStatus(
+          settings({ helpers: [blitz, poro] }),
+          state({ gamesRunning: league, helpersRunning: { blitz: true, poro: true } })
+        )
+      ).toMatchObject({
+        title: 'Blitz and Porofessor are open',
+        detail: 'Blitz closes when you stop playing.'
+      })
+    })
+
+    it('waits for apps that should open but are not seen yet', () => {
+      expect(describeStatus(settings(), state({ gamesRunning: league }))).toMatchObject({
+        title: 'Waiting for Blitz',
+        detail: 'League of Legends is running.'
+      })
+      expect(
+        describeStatus(
+          settings({ helpers: [blitz, poro] }),
+          state({ gamesRunning: league, helpersRunning: { blitz: true } })
+        )
+      ).toMatchObject({ title: 'Blitz is open', detail: 'Waiting for Porofessor.' })
+    })
+
+    it('names the game when no app opens with it', () => {
+      expect(
+        describeStatus(settings({ leagueEnabled: false }), state({ gamesRunning: league }))
+      ).toMatchObject({
+        title: 'League of Legends is running',
+        detail: 'No companion app is open.'
+      })
+      const shortcut = { ...blitz, path: 'C:\\Apps\\Blitz.lnk' }
+      expect(
+        describeStatus(settings({ helpers: [shortcut] }), state({ gamesRunning: league })).title
+      ).toBe('League of Legends is running')
     })
   })
 
@@ -91,5 +132,59 @@ describe('helper naming', () => {
     expect(joinNames(['A'])).toBe('A')
     expect(joinNames(['A', 'B'], 'or')).toBe('A or B')
     expect(joinNames(['A', 'B', 'C'])).toBe('A, B and C')
+  })
+})
+
+describe('describeLamp', () => {
+  const now = 10 * 60_000
+
+  it('names the watched games in short form', () => {
+    expect(describeLamp(settings(), state(), [], now)).toEqual({
+      tone: 'watching',
+      title: 'Watching',
+      detail: 'All three games'
+    })
+    expect(describeLamp(settings({ tftEnabled: false }), state(), [], now).detail).toBe(
+      'League and Valorant'
+    )
+  })
+
+  it('shows the running game and how long it has run', () => {
+    const logs = [
+      {
+        id: 1,
+        time: now - 42 * 60_000,
+        level: 'info' as const,
+        message: 'League of Legends started'
+      }
+    ]
+    const lamp = describeLamp(
+      settings(),
+      state({ gamesRunning: { league: true, valorant: false, tft: false } }),
+      logs,
+      now
+    )
+    expect(lamp).toEqual({ tone: 'live', title: 'League of Legends', detail: 'Running for 42 min' })
+  })
+
+  it('joins short names when more than one game runs', () => {
+    const lamp = describeLamp(
+      settings(),
+      state({ gamesRunning: { league: true, valorant: false, tft: true } }),
+      [],
+      now
+    )
+    expect(lamp.title).toBe('League and TFT')
+    expect(lamp.detail).toBe('Running')
+  })
+
+  it('says paused and set-up states plainly', () => {
+    expect(describeLamp(settings({ monitoringEnabled: false }), state(), [], now).title).toBe(
+      'Paused'
+    )
+    expect(describeLamp(settings({ helpers: [] }), state(), [], now).title).toBe('Not set up')
+    expect(
+      describeLamp(settings(), state({ detectionError: 'PowerShell stopped' }), [], now).title
+    ).toBe("Can't see games")
   })
 })

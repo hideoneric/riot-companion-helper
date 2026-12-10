@@ -27,6 +27,8 @@ const api = {
   pickApp: (): Promise<string | null> => ipcRenderer.invoke('dialog:pickApp'),
   findBlitz: (): Promise<string | null> => ipcRenderer.invoke('helpers:findBlitz'),
   listProcesses: (): Promise<string[]> => ipcRenderer.invoke('processes:list'),
+  /** The program's own icon as a data URL, or null when Windows has none for it. */
+  getAppIcon: (path: string): Promise<string | null> => ipcRenderer.invoke('helpers:icon', path),
 
   getUpdateStatus: (): Promise<UpdateStatus> => ipcRenderer.invoke('update:get'),
   checkForUpdates: (): Promise<void> => ipcRenderer.invoke('update:check'),
