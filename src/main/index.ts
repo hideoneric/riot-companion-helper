@@ -1,4 +1,4 @@
-import { BrowserWindow, Menu, app, shell } from 'electron'
+import { BrowserWindow, Menu, app, nativeTheme, shell } from 'electron'
 import * as path from 'path'
 import { GAMES, joinNames, type AppSettings, type LogEntry, type LogLevel } from '../shared/types'
 import { registerIpcHandlers } from './ipc-handlers'
@@ -11,6 +11,8 @@ import { createTray, type AppTray } from './tray'
 import { initUpdater, installWhenIdle } from './updater'
 
 const MAX_LOG_ENTRIES = 200
+/** The renderer's window colour (--canvas in app.css), so resizing never flashes. */
+const WINDOW_BACKGROUND = '#1c1d20'
 
 app.setName('Riot Companion Helper')
 
@@ -94,14 +96,14 @@ function run(): void {
 
   function createWindow(startHidden: boolean): BrowserWindow {
     const win = new BrowserWindow({
-      width: 440,
-      height: 660,
-      minWidth: 400,
-      minHeight: 520,
+      width: 520,
+      height: 600,
+      minWidth: 420,
+      minHeight: 460,
       show: false,
       frame: false,
       title: app.getName(),
-      backgroundColor: '#161616',
+      backgroundColor: WINDOW_BACKGROUND,
       webPreferences: {
         preload: path.join(__dirname, '../preload/index.js'),
         sandbox: true,
@@ -150,6 +152,8 @@ function run(): void {
 
   void app.whenReady().then(() => {
     app.setAppUserModelId('com.riotcompanionhelper.app')
+    // The window is dark only, so native menus, dialogs and the file picker are dark too.
+    nativeTheme.themeSource = 'dark'
     Menu.setApplicationMenu(null)
 
     // Shortcuts saved before 2.1 have no process name yet.

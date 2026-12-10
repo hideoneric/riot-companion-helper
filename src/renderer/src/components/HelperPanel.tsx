@@ -5,29 +5,30 @@ import {
   helperImageName,
   helperLabel,
   isImageName,
-  joinNames,
   type AppSettings,
-  type HelperConfig
+  type AppState,
+  type HelperConfig,
+  type LogEntry
 } from '../../../shared/types'
-import { LOGOS, SHORT_NAMES } from '../lib/display'
-import { Icon, Row, Switch } from './controls'
+import { formatTime } from '../lib/display'
+import { appStartedAt } from '../lib/session'
+import { AppIcon, Icon, Row, Section, Switch } from './controls'
 
 interface Props {
   helper: HelperConfig
   settings: AppSettings
-  running: boolean
+  state: AppState
+  logs: LogEntry[]
   onChange: (patch: Partial<HelperConfig>) => void
   onRemove: () => void
 }
 
-/** Everything about one companion app. Lives in its own sheet. */
-export function HelperPanel({ helper, settings, running, onChange, onRemove }: Props) {
+/** Everything about one companion app, on its own page. */
+export function HelperPanel({ helper, settings, state, logs, onChange, onRemove }: Props) {
   const label = helperLabel(helper)
+  const running = state.helpersRunning[helper.id] ?? false
   const isShortcut = helper.path.toLowerCase().endsWith('.lnk')
   const canDetect = helperImageName(helper) !== ''
-  const offGames = GAMES.filter(
-    (game) => helper.gameBindings[game.id] && !settings[game.enabledKey]
-  ).map((game) => SHORT_NAMES[game.id])
 
   const changePath = async (): Promise<void> => {
     const path = await window.api.pickApp()
@@ -36,107 +37,117 @@ export function HelperPanel({ helper, settings, running, onChange, onRemove }: P
     onChange({ path, processName: path.toLowerCase().endsWith('.exe') ? '' : helper.processName })
   }
 
+  const openedAt = running ? appStartedAt(logs, label) : null
+  const summary = !helper.enabled ? (
+    'Off'
+  ) : !canDetect ? (
+    'Not tracked'
+  ) : running ? (
+    <span
+      className="is-open"
+      title={openedAt === null ? undefined : `Since ${formatTime(openedAt)}`}
+    >
+      Open
+    </span>
+  ) : (
+    'Closed'
+  )
+
   return (
-    <>
-      <div className="app-head">
-        <span className="avatar avatar-large" aria-hidden="true">
-          {label.charAt(0)}
-        </span>
-        <div className="app-head-text">
-          <span className={`state-tag${running ? ' is-open' : ''}`}>
-            {running ? 'Open now' : 'Closed'}
-          </span>
-          <span className="app-path" title={helper.path}>
-            {breakablePath(helper.path)}
-          </span>
+    <div className="page">
+      <div className="card app-head">
+        <AppIcon helper={helper} size={32} />
+        <div className="row-text">
+          <span className="app-name">{label}</span>
+          <span className="row-description">{summary}</span>
         </div>
-        <button type="button" className="button" onClick={() => void changePath()}>
-          <Icon name="folder" />
-          Change
+        <button
+          type="button"
+          className="button"
+          title="Remove. You can undo this. (Del)"
+          aria-label={`Remove ${label}`}
+          onClick={onRemove}
+        >
+          Remove
         </button>
       </div>
 
       {!canDetect && (
-        <div className="callout" role="note">
-          <Icon name="warning" size={18} />
-          <div>
-            <p className="callout-title">The app can&apos;t tell when {label} is open</p>
-            <p>
-              {fileName(helper.path)} is a shortcut, so it doesn&apos;t name a process. Start{' '}
-              {label}, then pick its process under Process name below. Until then {label} opens with
-              your games but never closes.
-            </p>
-          </div>
+        <div className="bar is-warning" role="note">
+          <Icon name="warning" size={16} />
+          <p>
+            {label} opens with your games but never closes, because a shortcut doesn&apos;t name a
+            process. Start {label}, then pick it under Process name.
+          </p>
         </div>
       )}
 
-      <div className="group">
-        <Row title={`Open ${label} automatically`} titleId="helper-enabled">
-          <Switch
-            checked={helper.enabled}
-            labelledBy="helper-enabled"
-            onChange={(enabled) => onChange({ enabled })}
-          />
-        </Row>
-        <Row
-          title="Opens with"
-          titleId="helper-games"
-          description={
-            offGames.length
-              ? `${joinNames(offGames)} ${offGames.length > 1 ? 'are' : 'is'} off on the home screen.`
-              : undefined
-          }
-        >
-          <div className="toggles" role="group" aria-labelledby="helper-games">
-            {GAMES.map((game) => (
-              <button
-                key={game.id}
-                type="button"
-                className="toggle"
-                aria-pressed={helper.gameBindings[game.id]}
-                onClick={() =>
-                  onChange({
-                    gameBindings: {
-                      ...helper.gameBindings,
-                      [game.id]: !helper.gameBindings[game.id]
-                    }
-                  })
+      <Section id="games-heading" title="Opens with">
+        <div className="group" role="group" aria-labelledby="games-heading">
+          {GAMES.map((game) => (
+            <Row
+              key={game.id}
+              title={game.name}
+              titleId={`pick-${game.id}`}
+              description={settings[game.enabledKey] ? undefined : 'Off in Settings'}
+            >
+              <Switch
+                checked={helper.gameBindings[game.id]}
+                labelledBy={`pick-${game.id}`}
+                onChange={(bound) =>
+                  onChange({ gameBindings: { ...helper.gameBindings, [game.id]: bound } })
                 }
-              >
-                <img src={LOGOS[game.id]} alt="" />
-                {SHORT_NAMES[game.id]}
-              </button>
-            ))}
-          </div>
-        </Row>
-        <Row
-          title="Close when no game is running"
-          titleId="helper-idle"
-          description={
-            canDetect
-              ? 'Also closes it if you opened it yourself.'
-              : 'Works once a process name is set.'
-          }
-        >
-          <Switch
-            checked={helper.closeWhenIdle}
-            labelledBy="helper-idle"
-            onChange={(closeWhenIdle) => onChange({ closeWhenIdle })}
+              />
+            </Row>
+          ))}
+        </div>
+      </Section>
+
+      <Section id="behaviour-heading" title="Behaviour">
+        <div className="group">
+          <Row title="Open automatically" titleId="helper-enabled">
+            <Switch
+              checked={helper.enabled}
+              labelledBy="helper-enabled"
+              onChange={(enabled) => onChange({ enabled })}
+            />
+          </Row>
+          <Row
+            title="Close when no game is running"
+            titleId="helper-idle"
+            description={canDetect ? undefined : 'Needs a process name'}
+          >
+            <Switch
+              checked={helper.closeWhenIdle}
+              labelledBy="helper-idle"
+              onChange={(closeWhenIdle) => onChange({ closeWhenIdle })}
+            />
+          </Row>
+        </div>
+      </Section>
+
+      <Section id="program-heading" title="Program">
+        <div className="group">
+          <Row
+            title="Location"
+            description={
+              <span className="path" title={helper.path}>
+                {breakablePath(helper.path)}
+              </span>
+            }
+          >
+            <button type="button" className="button" onClick={() => void changePath()}>
+              Change
+            </button>
+          </Row>
+          <ProcessNameField
+            helper={helper}
+            warn={isShortcut && !helper.processName}
+            onCommit={(processName) => onChange({ processName })}
           />
-        </Row>
-      </div>
-
-      <ProcessNameField
-        helper={helper}
-        warn={isShortcut && !helper.processName}
-        onCommit={(processName) => onChange({ processName })}
-      />
-
-      <button type="button" className="button-text is-danger remove" onClick={onRemove}>
-        <Icon name="trash" />
-        Remove {label}
-      </button>
-    </>
+        </div>
+      </Section>
+    </div>
   )
 }
 
@@ -195,47 +206,53 @@ function ProcessNameField({
   const hint = invalid
     ? 'Not saved. Use just the program name, such as Blitz.exe.'
     : warn
-      ? 'Start the app, then click here and pick it from the list of running programs.'
-      : derived
-        ? `Leave empty to use ${derived}.`
-        : 'The name the app runs under, such as Blitz.exe.'
+      ? 'Start the app, then pick it here.'
+      : null
 
   return (
-    <div className={`field${showWarning ? ' is-warning' : ''}`}>
-      <label htmlFor={inputId} className="field-label">
-        Process name
-      </label>
-      <input
-        id={inputId}
-        className="input"
-        list={listId}
-        value={draft}
-        placeholder={derived || 'Pick a running program'}
-        spellCheck={false}
-        autoComplete="off"
-        aria-describedby={`${inputId}-hint`}
-        aria-invalid={showWarning || undefined}
-        onFocus={loadProcesses}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') event.currentTarget.blur()
-          if (event.key === 'Escape' && draft !== helper.processName) {
-            // First Escape reverts the edit; the next one closes the sheet.
-            event.preventDefault()
-            setDraft(helper.processName)
-            setInvalid(false)
-          }
-        }}
-      />
-      <datalist id={listId}>
-        {processes?.map((name) => (
-          <option key={name} value={name} />
-        ))}
-      </datalist>
-      <p id={`${inputId}-hint`} className="field-hint">
-        {hint}
-      </p>
+    <div className={`row field-row${showWarning ? ' is-warning' : ''}`}>
+      <div className="row-text">
+        <label htmlFor={inputId} className="row-title">
+          Process name
+        </label>
+        {hint && (
+          <p id={`${inputId}-hint`} className="row-description">
+            {hint}
+          </p>
+        )}
+      </div>
+      <div className="row-control">
+        <span className="input-wrap">
+          <input
+            id={inputId}
+            className="input"
+            list={listId}
+            value={draft}
+            placeholder={derived || 'Pick a running program'}
+            spellCheck={false}
+            autoComplete="off"
+            aria-describedby={hint ? `${inputId}-hint` : undefined}
+            aria-invalid={showWarning || undefined}
+            onFocus={loadProcesses}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={commit}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.currentTarget.blur()
+              if (event.key === 'Escape' && draft !== helper.processName) {
+                // Escape reverts an edit that hasn't been saved yet.
+                event.preventDefault()
+                setDraft(helper.processName)
+                setInvalid(false)
+              }
+            }}
+          />
+        </span>
+        <datalist id={listId}>
+          {processes?.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+      </div>
     </div>
   )
 }

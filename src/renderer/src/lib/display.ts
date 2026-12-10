@@ -1,32 +1,24 @@
-import { joinNames, type GameId, type HelperConfig, type UpdateStatus } from '../../../shared/types'
-import leagueLogo from '../assets/league-logo.svg'
-import valorantLogo from '../assets/valorant-logo.svg'
-import tftLogo from '../assets/tft-logo.svg'
+import type { UpdateStatus } from '../../../shared/types'
 
-export const LOGOS: Record<GameId, string> = {
-  league: leagueLogo,
-  valorant: valorantLogo,
-  tft: tftLogo
-}
-
-export const SHORT_NAMES: Record<GameId, string> = {
-  league: 'League',
-  valorant: 'Valorant',
-  tft: 'TFT'
-}
-
-const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 
 export function formatTime(epochMs: number): string {
   return timeFormat.format(epochMs)
 }
 
-/** One line under a companion app's name, e.g. "Opens with League, Valorant and TFT". */
-export function helperSummary(helper: HelperConfig): string {
-  if (!helper.enabled) return 'Off'
-  const games = (Object.keys(SHORT_NAMES) as GameId[]).filter((id) => helper.gameBindings[id])
-  if (games.length === 0) return 'No game opens it'
-  return `Opens with ${joinNames(games.map((id) => SHORT_NAMES[id]))}`
+const dayFormat = new Intl.DateTimeFormat(undefined, {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long'
+})
+
+/** "Today", "Yesterday" or a date such as "Monday 7 December". */
+export function formatDay(epochMs: number, now = Date.now()): string {
+  const startOfDay = (ms: number): number => new Date(ms).setHours(0, 0, 0, 0)
+  const days = Math.round((startOfDay(now) - startOfDay(epochMs)) / 86_400_000)
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  return dayFormat.format(epochMs)
 }
 
 export function updateText(update: UpdateStatus, requested: boolean): string {

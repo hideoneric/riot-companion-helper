@@ -1,53 +1,57 @@
-import { useState } from 'react'
-import type { UpdateStatus } from '../../../shared/types'
+import { useEffect } from 'react'
+import type { HelperConfig } from '../../../shared/types'
 import { Icon } from './controls'
 
-/** Small messages that float above the bottom edge: a failed save and a ready update. */
+export interface Removed {
+  helper: HelperConfig
+  index: number
+  /** Changes on every removal, so the undo timer restarts. */
+  key: number
+}
+
+const UNDO_MS = 8000
+
+/** Messages in the title bar strip: a failed save, and undo after removing an app. */
 export function Notices({
-  update,
   saveError,
-  showUpdate,
-  onDismissError
+  onDismissError,
+  removed,
+  removedLabel,
+  onUndo,
+  onForget
 }: {
-  update: UpdateStatus
-  /** False while a sheet is open; Settings shows the update there instead. */
-  showUpdate: boolean
   saveError: string | null
   onDismissError: () => void
+  removed: Removed | null
+  removedLabel: string
+  onUndo: () => void
+  onForget: () => void
 }) {
-  const [dismissedVersion, setDismissedVersion] = useState<string | null>(null)
-  const readyVersion = update.status === 'ready' ? update.version : null
+  const removedKey = removed?.key
+  useEffect(() => {
+    if (removedKey === undefined) return
+    const timer = window.setTimeout(onForget, UNDO_MS)
+    return () => window.clearTimeout(timer)
+  }, [removedKey, onForget])
 
   return (
     <div className="notices">
       {saveError && (
         <div className="notice is-error" role="alert">
-          <Icon name="warning" size={18} />
-          <p>Couldn&apos;t save your change. {saveError}</p>
-          <button type="button" className="button-text" onClick={onDismissError}>
+          <Icon name="warning" size={15} />
+          <p title={saveError}>Couldn&apos;t save your change. {saveError}</p>
+          <button type="button" className="link-button" onClick={onDismissError}>
             Dismiss
           </button>
         </div>
       )}
-      {showUpdate && readyVersion && readyVersion !== dismissedVersion && (
-        <div className="notice" role="status">
-          <span className="notice-mark" aria-hidden="true" />
-          <p>
-            Version {readyVersion} is ready.
-            <span className="notice-sub"> It installs when no game is running.</span>
-          </p>
-          <button type="button" className="button is-primary" onClick={window.api.installUpdate}>
-            Restart to update
+      {removed && (
+        <div key={removed.key} className="notice" role="status">
+          <p>Removed {removedLabel}</p>
+          <button type="button" className="link-button" title="Undo (Ctrl+Z)" onClick={onUndo}>
+            Undo
           </button>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Hide this message"
-            title="Hide"
-            onClick={() => setDismissedVersion(readyVersion)}
-          >
-            <Icon name="close" />
-          </button>
+          <span className="notice-timer" aria-hidden="true" />
         </div>
       )}
     </div>

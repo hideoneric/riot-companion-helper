@@ -21,8 +21,11 @@ export interface AppData {
   dismissSaveError: () => void
   updateSettings: (patch: SettingsPatch) => void
   updateHelper: (id: string, patch: Partial<HelperConfig>) => void
-  addHelper: (path: string) => void
+  /** Adds an app and returns its id. */
+  addHelper: (path: string) => string
   removeHelper: (id: string) => void
+  /** Puts a removed app back at its old position. */
+  restoreHelper: (helper: HelperConfig, index: number) => void
 }
 
 /** Loads everything the window shows and keeps it in sync with the main process. */
@@ -113,19 +116,28 @@ export function useAppData(): AppData {
     updateSettings,
     updateHelper: (id, patch) =>
       setHelpers((helpers) => helpers.map((h) => (h.id === id ? { ...h, ...patch } : h))),
-    addHelper: (path) =>
+    addHelper: (path) => {
+      const id = crypto.randomUUID()
       setHelpers((helpers) => [
         ...helpers,
         {
-          id: crypto.randomUUID(),
+          id,
           path,
           processName: '',
           enabled: true,
           closeWhenIdle: true,
           gameBindings: allGamesBound()
         }
-      ]),
-    removeHelper: (id) => setHelpers((helpers) => helpers.filter((h) => h.id !== id))
+      ])
+      return id
+    },
+    removeHelper: (id) => setHelpers((helpers) => helpers.filter((h) => h.id !== id)),
+    restoreHelper: (helper, index) =>
+      setHelpers((helpers) =>
+        helpers.some((h) => h.id === helper.id)
+          ? helpers
+          : [...helpers.slice(0, index), helper, ...helpers.slice(index)]
+      )
   }
 }
 

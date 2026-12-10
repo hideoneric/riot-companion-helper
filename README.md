@@ -23,8 +23,8 @@ Riot Companion Helper is a small Windows tray app. It watches for League of Lege
 ## Installation
 
 1. Download `riot-companion-helper-x.y.z-setup.exe` from [Releases](https://github.com/hideoneric/riot-companion-helper/releases/latest) and run it.
-2. Open the app. Click **Use Blitz**, or **Choose another app** to pick a different program.
-3. In **Settings** (bottom right), turn on **Start with Windows** if you want it always running.
+2. Open the app. Click **Add** next to Blitz, or **Browse** to pick a different program.
+3. Open **Settings** with the gear at the top right and turn on **Start with Windows** if you want it always running.
 
 Closing the window keeps the app running in the tray. Use **Quit** in the tray menu to exit.
 
@@ -36,9 +36,9 @@ Closing the window keeps the app running in the tray. Use **Quit** in the tray m
 | Opens with                    | Which games start this app.                                                                                                                         | All games |
 | Close when no game is running | Closes the app whenever none of its games are open, even if you started it yourself.                                                                | On        |
 | Process name                  | The process the app looks for to tell whether the companion app is open. Taken from the file name for `.exe` files; shortcuts (`.lnk`) need it set. | From file |
-| Games (home screen)           | Turns automation on or off for League of Legends, Valorant and TFT.                                                                                 | On        |
+| Games (Settings)              | Turns automation on or off for League of Legends, Valorant and TFT.                                                                                 | On        |
 | Monitoring (home screen)      | Pauses everything. Also in the tray menu.                                                                                                           | On        |
-| Check for games every         | 1, 2, 3, 5 or 10 seconds.                                                                                                                           | 3 seconds |
+| Check every                   | 1, 2, 3, 5 or 10 seconds.                                                                                                                           | 3 seconds |
 | Start with Windows            | Registers the app to start when you sign in.                                                                                                        | Off       |
 | Start hidden in the tray      | Keeps the window closed at startup.                                                                                                                 | Off       |
 
